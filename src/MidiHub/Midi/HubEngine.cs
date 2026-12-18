@@ -17,7 +17,8 @@ public enum DeviceState
 public sealed record DeviceStatus(string Name, bool IsInput, DeviceState State, string? Error);
 
 /// <summary>One line for the MIDI monitor.</summary>
-public readonly record struct MonitorEvent(DateTime Time, string Device, int Message, byte[]? SysEx, int RoutedTo, bool Outgoing = false);
+/// <param name="Wires">Active routes from this input when the message arrived (to explain "not routed").</param>
+public readonly record struct MonitorEvent(DateTime Time, string Device, int Message, byte[]? SysEx, int RoutedTo, bool Outgoing = false, int Wires = 0);
 
 /// <summary>
 /// Owns the open devices and the router. All public methods are meant to be called from the UI thread;
@@ -165,7 +166,8 @@ public sealed class HubEngine : IDisposable
         if ((message & 0xF0) == 0x90 && ((message >> 16) & 0x7F) > 0)
             NoteLearner?.Invoke(port.Name, (message >> 8) & 0x7F);
 
-        if (MonitorEnabled) Enqueue(new MonitorEvent(DateTime.Now, port.Name, message, null, routed));
+        if (MonitorEnabled)
+            Enqueue(new MonitorEvent(DateTime.Now, port.Name, message, null, routed, Wires: _router.RouteCountFor(port.Name)));
     }
 
     private void OnSent(MidiOutputPort port, int message)
@@ -215,7 +217,8 @@ public sealed class HubEngine : IDisposable
     private void OnSysEx(MidiInputPort port, byte[] data)
     {
         int routed = _router.RouteSysEx(port.Name, data);
-        if (MonitorEnabled) Enqueue(new MonitorEvent(DateTime.Now, port.Name, 0xF0, data, routed));
+        if (MonitorEnabled)
+            Enqueue(new MonitorEvent(DateTime.Now, port.Name, 0xF0, data, routed, Wires: _router.RouteCountFor(port.Name)));
     }
 
     private void Enqueue(MonitorEvent e)

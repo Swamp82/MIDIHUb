@@ -1020,8 +1020,10 @@ public sealed class MainForm : Form
 
     private string FormatEvent(MonitorEvent e)
     {
-        var device = _engine.Config.ShortName(e.Device);
-        if (device.Length > 24) device = device[..23] + "…";
+        // Always show the real Windows port name, so two ports of one keyboard can't be confused.
+        var device = e.Device;
+        if (_engine.Config.Aliases.TryGetValue(e.Device, out var alias) && !string.IsNullOrWhiteSpace(alias))
+            device = $"{alias} [{e.Device}]";
         string hex, text;
         if (e.SysEx != null)
         {
@@ -1033,9 +1035,15 @@ public sealed class MainForm : Form
             hex = MidiText.Hex(e.Message);
             text = MidiText.Describe(e.Message);
         }
-        var routed = e.Outgoing ? "" : e.RoutedTo > 0 ? $"→ sent to {e.RoutedTo}" : "→ not routed";
+        string routed;
+        if (e.Outgoing) routed = "";
+        else if (e.RoutedTo > 0) routed = $"→ sent to {e.RoutedTo}";
+        else if (e.Wires > 0) routed = "→ blocked by the wire's settings (channel / key range / message filter)";
+        else if (!_engine.Config.Board.ContainsKey(BoardKeys.Input(e.Device)))
+            routed = "→ not routed: this port is NOT on the board (find it in Available devices)";
+        else routed = "→ not routed: no working wire from this port";
         var direction = e.Outgoing ? "OUT" : "IN ";
-        return $"{e.Time:HH:mm:ss.fff}  {direction} {device,-24}  {hex,-9} {text,-52} {routed}";
+        return $"{e.Time:HH:mm:ss.fff}  {direction} {device,-34}  {hex,-9} {text,-52} {routed}";
     }
 
     private void CopyMonitorSelection(bool all = false)

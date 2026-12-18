@@ -135,6 +135,9 @@ public sealed class MidiRouter
         return sent;
     }
 
+    /// <summary>Number of active routes that start at this input device.</summary>
+    public int RouteCountFor(string input) => _table.TryGetValue(input, out var e) ? e.Length : 0;
+
     /// <summary>Number of active (enabled and connected) routes.</summary>
     public int ActiveRouteCount
     {
