@@ -1,0 +1,80 @@
+# MIDI Hub
+
+A Windows app that turns your PC into a **MIDI hub**: connect several USB-MIDI keyboards (or
+any MIDI gear through USB-MIDI adapter cables) and route, merge and split MIDI between them on a
+drag-and-drop **patch board**.
+
+Example: three keyboards on USB plus two synths on USB-MIDI adapters. Keyboard 1 and 2 play the
+Nord on different channels, and keyboard 3 is split, with its lower half going to the Nord and its
+upper half, an octave up, going to the Minilogue.
+
+## Features
+
+- **Patch board.** Every MIDI device is a block. Drag from a block's ● to another block's ● to draw a
+  wire, and each wire is a route. Move blocks freely, pan the board, and right-click for more.
+  - Inputs (keyboards, controllers, an adapter's MIDI IN) send from their right side.
+  - Outputs (synths, sound modules, an adapter's MIDI OUT) receive on their left side.
+  - Wires light up green while MIDI flows. Dashed grey means switched off. Dashed red means a
+    device is unplugged or busy.
+- **Device detection.** Devices are picked up the moment you plug them in. Devices not on the board
+  yet wait in the **Available devices** list, ready to be dragged on. New ones are marked *(new)*
+  and announced with a notification. Unplugged devices stay on the board, greyed out, and their
+  routes come back by themselves when you plug them in again.
+- **Routing per wire:** merge (many → one), thru (one → many), input channel filter, output channel
+  remap, **keyboard split** (lowest/highest key, with *Learn* by pressing a key), transpose
+  (±4 octaves), velocity scaling or fixed velocity, and filters for notes, CC, program change,
+  pitch bend, aftertouch, SysEx, clock, transport and active sensing.
+  Several wires between the same two blocks give you several split zones.
+- **No stuck notes.** The hub remembers which note each held key was sent as. A note-off always
+  releases the right note, even if you change transpose, split or channel while holding it, or
+  remove the wire.
+- **PANIC** button (Ctrl+P): all notes off, all sound off and sustain off on every output.
+- **MIDI monitor** showing every incoming message (note names, CC names, SysEx) and how many outputs
+  it went to.
+- **Matrix view** (second tab): the same routes as an input × output grid, plus a list of every route.
+- **Nicknames** for devices. This matters when three identical adapters all show up as
+  "USB MIDI Interface", "… (2)" and "… (3)".
+- Presets (File → Save/Open preset). Everything is saved automatically to
+  `%APPDATA%\MIDI Hub\config.json`.
+- Runs in the notification area, can start with Windows, and only one copy runs at a time.
+
+## Download / run
+
+Grab `MidiHub.exe` from the **Actions** tab (latest *Build* run → *MidiHub-win-x64* artifact) or
+from **Releases**. It is a single self-contained file: no installer and no .NET install needed.
+Windows 10 or 11, 64-bit.
+
+Windows SmartScreen may warn about an unsigned app the first time: *More info → Run anyway*.
+
+## Good to know
+
+- **One program per MIDI port.** Classic Windows MIDI drivers let only one program open a port at a
+  time. A device marked *busy* is open in another program, usually a DAW. Close it and press F5.
+  Turn off *Devices → Listen to all inputs* so MIDI Hub only opens the ports it actually routes.
+- **Sending into a DAW on the same PC.** Install a virtual MIDI cable such as
+  [loopMIDI](https://www.tobias-erichsen.de/software/loopmidi.html). It appears as an output here
+  and as an input in your DAW.
+- **Identical adapters.** Windows numbers identical devices in the order it finds them. If you
+  replug them into different USB ports, "(2)" and "(3)" can swap. Keep each cable on the same port.
+- Latency: messages are forwarded straight from the driver callback, with no polling or buffering.
+
+## Building
+
+Requires the .NET 8 SDK.
+
+```bash
+dotnet test tests/MidiHub.Core.Tests
+```
+
+```bash
+dotnet publish src/MidiHub/MidiHub.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish
+```
+
+## Project layout
+
+| Path | What |
+| --- | --- |
+| `src/MidiHub.Core` | Platform-independent routing engine: routes, filters, split/transpose, held-note tracking, config. Unit-tested. |
+| `src/MidiHub/Midi` | Windows MIDI (WinMM) device access, hot-plug, SysEx, the engine that ties devices to the router. |
+| `src/MidiHub/UI` | WinForms UI: patch board, device palette, matrix, route editor, monitor. |
+| `tests/MidiHub.Core.Tests` | xUnit tests for the routing engine. |

@@ -1,0 +1,251 @@
+using System.Collections.Concurrent;
+using MidiHub.Core;
+
+namespace MidiHub.Midi;
+
+public enum DeviceState
+{
+    /// <summary>Plugged in, but no route uses it, so it is left free for other programs.</summary>
+    Idle,
+    Open,
+    /// <summary>Windows refused to open it (usually: another program has it).</summary>
+    Error,
+    /// <summary>A route refers to it but it is not plugged in.</summary>
+    Offline,
+}
+
+public sealed record DeviceStatus(string Name, bool IsInput, DeviceState State, string? Error);
+
+/// <summary>One line for the MIDI monitor.</summary>
+public readonly record struct MonitorEvent(DateTime Time, string Device, int Message, byte[]? SysEx, int RoutedTo);
+
+/// <summary>
+/// Owns the open devices and the router. All public methods are meant to be called from the UI thread;
+/// MIDI input arrives on driver threads and goes straight into the router.
+/// </summary>
+public sealed class HubEngine : IDisposable
+{
+    private readonly MidiRouter _router = new();
+    private readonly Dictionary<string, MidiInputPort> _inputs = new();
+    private readonly Dictionary<string, MidiOutputPort> _outputs = new();
+    private readonly Dictionary<string, string> _errors = new();
+    private readonly ConcurrentQueue<MonitorEvent> _monitor = new();
+    private int _monitorCount;
+
+    public HubEngine(HubConfig config) => Config = config;
+
+    public HubConfig Config { get; private set; }
+
+    public IReadOnlyList<MidiDeviceInfo> AvailableInputs { get; private set; } = Array.Empty<MidiDeviceInfo>();
+    public IReadOnlyList<MidiDeviceInfo> AvailableOutputs { get; private set; } = Array.Empty<MidiDeviceInfo>();
+
+    /// <summary>When false, nothing is queued for the monitor.</summary>
+    public volatile bool MonitorEnabled = true;
+
+    /// <summary>Set by the route editor's "Learn" buttons: gets (input name, note) for every note-on.</summary>
+    public volatile Action<string, int>? NoteLearner;
+
+    public int ActiveRouteCount => _router.ActiveRouteCount;
+    public bool IsRouteActive(Guid id) => _router.IsActive(id);
+
+    /// <summary>
+    /// Re-reads the device lists from Windows. Ports whose device disappeared or moved are closed.
+    /// Returns true if anything changed.
+    /// </summary>
+    public bool RefreshDevices()
+    {
+        var inputs = MidiDevices.Inputs();
+        var outputs = MidiDevices.Outputs();
+        bool changed = !inputs.SequenceEqual(AvailableInputs) || !outputs.SequenceEqual(AvailableOutputs);
+        AvailableInputs = inputs;
+        AvailableOutputs = outputs;
+        if (!changed) return false;
+
+        // A port stays open only if the same name still sits at the same Windows device id.
+        foreach (var (name, port) in _inputs.ToList())
+        {
+            if (!inputs.Contains(port.Device))
+            {
+                _inputs.Remove(name);
+                port.Dispose();
+            }
+        }
+
+        var goneOutputs = _outputs.Where(kv => !outputs.Contains(kv.Value.Device)).ToList();
+        foreach (var (name, _) in goneOutputs) _outputs.Remove(name);
+        if (goneOutputs.Count > 0)
+        {
+            // Take them out of the routing table before closing them.
+            _router.Update(Config.Routes, ResolveOutput, n => _inputs.ContainsKey(n));
+            foreach (var (_, port) in goneOutputs) port.Dispose();
+        }
+
+        _errors.Clear(); // retry devices that failed before; the user may have closed the other program
+        Apply();
+        return true;
+    }
+
+    /// <summary>Opens the devices the current routes need, closes the ones they no longer need, and updates routing.</summary>
+    public void Apply()
+    {
+        var enabled = Config.Routes.Where(r => r.Enabled).ToList();
+        var neededOutputs = enabled.Select(r => r.Output).ToHashSet();
+        var neededInputs = Config.OpenAllInputs
+            ? AvailableInputs.Select(d => d.Name).ToHashSet()
+            : enabled.Select(r => r.Input).ToHashSet();
+
+        foreach (var device in AvailableOutputs)
+        {
+            if (!neededOutputs.Contains(device.Name) || _outputs.ContainsKey(device.Name)) continue;
+            var port = new MidiOutputPort(device);
+            try
+            {
+                port.Open();
+                _outputs[device.Name] = port;
+                _errors.Remove("out:" + device.Name);
+            }
+            catch (Exception ex)
+            {
+                port.Dispose();
+                _errors["out:" + device.Name] = ex.Message;
+            }
+        }
+
+        foreach (var device in AvailableInputs)
+        {
+            if (!neededInputs.Contains(device.Name) || _inputs.ContainsKey(device.Name)) continue;
+            var port = new MidiInputPort(device)
+            {
+                ShortReceived = OnShort,
+                SysExReceived = OnSysEx,
+            };
+            try
+            {
+                port.Open();
+                _inputs[device.Name] = port;
+                _errors.Remove("in:" + device.Name);
+            }
+            catch (Exception ex)
+            {
+                port.Dispose();
+                _errors["in:" + device.Name] = ex.Message;
+            }
+        }
+
+        _router.Update(Config.Routes, ResolveOutput, n => _inputs.ContainsKey(n));
+
+        foreach (var name in _inputs.Keys.Where(n => !neededInputs.Contains(n)).ToList())
+        {
+            _inputs[name].Dispose();
+            _inputs.Remove(name);
+        }
+        foreach (var name in _outputs.Keys.Where(n => !neededOutputs.Contains(n)).ToList())
+        {
+            _outputs[name].Dispose();
+            _outputs.Remove(name);
+        }
+    }
+
+    /// <summary>Swaps in a different configuration (e.g. a loaded preset).</summary>
+    public void ReplaceConfig(HubConfig config)
+    {
+        Config = config;
+        Apply();
+    }
+
+    private IMidiOutputSink? ResolveOutput(string name) => _outputs.GetValueOrDefault(name);
+
+    private void OnShort(MidiInputPort port, int message)
+    {
+        int routed = _router.RouteShort(port.Name, message);
+
+        if ((message & 0xF0) == 0x90 && ((message >> 16) & 0x7F) > 0)
+            NoteLearner?.Invoke(port.Name, (message >> 8) & 0x7F);
+
+        if (MonitorEnabled) Enqueue(new MonitorEvent(DateTime.Now, port.Name, message, null, routed));
+    }
+
+    private void OnSysEx(MidiInputPort port, byte[] data)
+    {
+        int routed = _router.RouteSysEx(port.Name, data);
+        if (MonitorEnabled) Enqueue(new MonitorEvent(DateTime.Now, port.Name, 0xF0, data, routed));
+    }
+
+    private void Enqueue(MonitorEvent e)
+    {
+        // Bounded so a clock flood with the window minimized can't grow memory forever.
+        if (Interlocked.Increment(ref _monitorCount) > 5000)
+        {
+            Interlocked.Decrement(ref _monitorCount);
+            return;
+        }
+        _monitor.Enqueue(e);
+    }
+
+    public IEnumerable<MonitorEvent> DrainMonitor(int max = 2000)
+    {
+        for (int i = 0; i < max && _monitor.TryDequeue(out var e); i++)
+        {
+            Interlocked.Decrement(ref _monitorCount);
+            yield return e;
+        }
+    }
+
+    /// <summary>Releases held notes, then sends All Notes Off, All Sound Off and Sustain Off on every channel of every open output.</summary>
+    public void Panic()
+    {
+        _router.ReleaseAllNotes();
+        foreach (var port in _outputs.Values)
+        {
+            for (int ch = 0; ch < 16; ch++)
+            {
+                port.SendShort(0xB0 | ch | (64 << 8));       // sustain off
+                port.SendShort(0xB0 | ch | (123 << 8));      // all notes off
+                port.SendShort(0xB0 | ch | (120 << 8));      // all sound off
+            }
+        }
+    }
+
+    public long InputActivity(string name) => _inputs.TryGetValue(name, out var p) ? p.LastActivity : 0;
+    public long OutputActivity(string name) => _outputs.TryGetValue(name, out var p) ? p.LastActivity : 0;
+
+    public DeviceStatus InputStatus(string name)
+    {
+        if (_inputs.ContainsKey(name)) return new(name, true, DeviceState.Open, null);
+        if (_errors.TryGetValue("in:" + name, out var err)) return new(name, true, DeviceState.Error, err);
+        return AvailableInputs.Any(d => d.Name == name)
+            ? new(name, true, DeviceState.Idle, null)
+            : new(name, true, DeviceState.Offline, null);
+    }
+
+    public DeviceStatus OutputStatus(string name)
+    {
+        if (_outputs.ContainsKey(name)) return new(name, false, DeviceState.Open, null);
+        if (_errors.TryGetValue("out:" + name, out var err)) return new(name, false, DeviceState.Error, err);
+        return AvailableOutputs.Any(d => d.Name == name)
+            ? new(name, false, DeviceState.Idle, null)
+            : new(name, false, DeviceState.Offline, null);
+    }
+
+    /// <summary>Plugged-in inputs plus any unplugged ones that routes still refer to.</summary>
+    public List<string> AllInputNames() =>
+        AvailableInputs.Select(d => d.Name)
+            .Concat(Config.Routes.Select(r => r.Input).Where(n => n.Length > 0))
+            .Distinct().ToList();
+
+    public List<string> AllOutputNames() =>
+        AvailableOutputs.Select(d => d.Name)
+            .Concat(Config.Routes.Select(r => r.Output).Where(n => n.Length > 0))
+            .Distinct().ToList();
+
+    public void Dispose()
+    {
+        NoteLearner = null;
+        try { _router.ReleaseAllNotes(); } catch { }
+        _router.Clear();
+        foreach (var p in _inputs.Values) p.Dispose();
+        foreach (var p in _outputs.Values) p.Dispose();
+        _inputs.Clear();
+        _outputs.Clear();
+    }
+}
