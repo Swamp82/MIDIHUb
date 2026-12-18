@@ -58,6 +58,23 @@ Windows SmartScreen may warn about an unsigned app the first time: *More info �
   replug them into different USB ports, "(2)" and "(3)" can swap. Keep each cable on the same port.
 - Latency: messages are forwarded straight from the driver callback, with no polling or buffering.
 
+## No sound?
+
+1. Look at the **MIDI monitor**. Each note you play is an `IN` line. If it says **→ sent to 1**, an
+   `OUT` line for the receiving device follows it. If it says **→ not routed**, there is no wire, the
+   wire is switched off, or its channel or split settings filter the note out.
+2. Right-click the receiving block → **Send test note**. If channel 1 gives no sound, try the other
+   channels. The instrument may listen on a different MIDI channel. Set that channel as the wire's
+   *Send on channel*.
+3. Many USB keyboards show up as **several ports**, for example `FM1` and `MIDIOUT2 (FM1)`. Usually
+   only one of them plays the built-in sounds, so try the other one.
+4. Check the instrument's own MIDI settings: MIDI receive turned on, USB as the MIDI source, and the
+   right receive channel.
+5. A controller keyboard with no built-in sounds can't make sound from MIDI. Route it to a synth
+   instead.
+6. If a block says **sending failed**, Windows refused the message. Unplug and replug the device,
+   then press F5.
+
 ## Building
 
 Requires the .NET 8 SDK.

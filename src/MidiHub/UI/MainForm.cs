@@ -24,6 +24,7 @@ public sealed class MainForm : Form
     private readonly ListBox _monitor = new();
     private readonly CheckBox _monitorPause = new() { Text = "Pause", AutoSize = true };
     private readonly CheckBox _monitorHideClock = new() { Text = "Hide clock && active sensing", AutoSize = true };
+    private readonly CheckBox _monitorOutgoing = new() { Text = "Show outgoing (OUT)", AutoSize = true, Checked = true };
     private readonly ToolStripStatusLabel _status = new() { Spring = true, TextAlign = ContentAlignment.MiddleLeft };
     private readonly ToolStripStatusLabel _counts = new();
     private readonly NotifyIcon _tray = new();
@@ -73,6 +74,7 @@ public sealed class MainForm : Form
         _canvas.EditRouteRequested += EditRoute;
         _canvas.AddRouteRequested += (i, o) => AddRoute(i, o);
         _canvas.RenameRequested += RenameDevice;
+        _canvas.TestNoteRequested += SendTestNote;
 
         BuildMenu();
         BuildLayout();
@@ -284,10 +286,12 @@ public sealed class MainForm : Form
         var monitorBar = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = false };
         monitorBar.Controls.Add(_monitorPause);
         monitorBar.Controls.Add(_monitorHideClock);
+        monitorBar.Controls.Add(_monitorOutgoing);
+        _monitorOutgoing.CheckedChanged += (_, _) => _engine.MonitorOutgoing = _monitorOutgoing.Checked;
         monitorBar.Controls.Add(MakeButton("Clear", (_, _) => _monitor.Items.Clear()));
         monitorBar.Controls.Add(MakeButton("Copy", (_, _) => CopyMonitorSelection(all: true)));
 
-        var monitorGroup = new GroupBox { Text = "MIDI monitor  (incoming messages; → n = sent to n outputs)", Dock = DockStyle.Fill, Padding = new Padding(8) };
+        var monitorGroup = new GroupBox { Text = "MIDI monitor  (IN = played on a device, OUT = sent to a device)", Dock = DockStyle.Fill, Padding = new Padding(8) };
         monitorGroup.Controls.Add(_monitor);
         monitorGroup.Controls.Add(monitorBar);
 
@@ -1029,8 +1033,9 @@ public sealed class MainForm : Form
             hex = MidiText.Hex(e.Message);
             text = MidiText.Describe(e.Message);
         }
-        var routed = e.RoutedTo > 0 ? $"→ {e.RoutedTo}" : "";
-        return $"{e.Time:HH:mm:ss.fff}  {device,-24}  {hex,-9} {text,-52} {routed}";
+        var routed = e.Outgoing ? "" : e.RoutedTo > 0 ? $"→ sent to {e.RoutedTo}" : "→ not routed";
+        var direction = e.Outgoing ? "OUT" : "IN ";
+        return $"{e.Time:HH:mm:ss.fff}  {direction} {device,-24}  {hex,-9} {text,-52} {routed}";
     }
 
     private void CopyMonitorSelection(bool all = false)
@@ -1041,6 +1046,16 @@ public sealed class MainForm : Form
     }
 
     // ---------------------------------------------------------------- misc
+
+    private void SendTestNote(string output, int channel)
+    {
+        var error = _engine.SendTestNote(output, channel);
+        SetStatus(error == null
+            ? $"Test note (middle C, channel {channel}) sent to {_engine.Config.ShortName(output)}. " +
+              "No sound? Try another channel, or the device's other MIDI port if it has several."
+            : $"Could not send to {_engine.Config.ShortName(output)}: {error}");
+        RefreshAll();
+    }
 
     private void DoPanic()
     {
@@ -1156,7 +1171,16 @@ public sealed class MainForm : Form
             "other program (or turn off \"Listen to all inputs\" so MIDI Hub only opens what it routes).\n" +
             "• To send the merged MIDI into a DAW on this PC, install a virtual MIDI cable (for example loopMIDI) " +
             "and route to it.\n" +
-            "• PANIC (Ctrl+P) silences stuck notes on every output.",
+            "• PANIC (Ctrl+P) silences stuck notes on every output.\n\n" +
+            "No sound?\n" +
+            "• In the monitor, an IN line should say \"→ sent to 1\" and be followed by an OUT line. " +
+            "\"→ not routed\" means there is no wire (or it is switched off, or its channel/split filters out the note).\n" +
+            "• Right-click the receiving block → Send test note. No sound on channel 1? Try other channels: " +
+            "the instrument may listen on another MIDI channel.\n" +
+            "• Many USB keyboards appear as several ports (e.g. \"FM1\" and \"MIDIOUT2 (FM1)\"). " +
+            "Usually only the first one plays the built-in sounds — try the other one.\n" +
+            "• Check the instrument's own MIDI settings: MIDI receive on, USB MIDI selected as source, correct receive channel.\n" +
+            "• A controller keyboard without built-in sounds can't make sound from MIDI; route it to a synth instead.",
             "How to use MIDI Hub", MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
 }

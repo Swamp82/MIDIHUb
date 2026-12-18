@@ -22,6 +22,12 @@ public sealed unsafe class MidiOutputPort : IMidiOutputSink, IDisposable
 
     public long LastActivity;
 
+    /// <summary>Called after every short message the driver accepted (for the monitor).</summary>
+    public Action<MidiOutputPort, int>? Sent { get; set; }
+
+    /// <summary>The last error Windows returned when sending, or null if sending works.</summary>
+    public volatile string? LastError;
+
     public void Open()
     {
         int err = WinMM.midiOutOpen(out _handle, Device.Id, IntPtr.Zero, IntPtr.Zero, WinMM.CALLBACK_NULL);
@@ -36,12 +42,20 @@ public sealed unsafe class MidiOutputPort : IMidiOutputSink, IDisposable
 
     public void SendShort(int message)
     {
+        int err;
         lock (_lock)
         {
             if (_handle == IntPtr.Zero) return;
-            WinMM.midiOutShortMsg(_handle, message);
+            err = WinMM.midiOutShortMsg(_handle, message);
         }
+        if (err != 0)
+        {
+            LastError = WinMM.OutError(err);
+            return;
+        }
+        LastError = null;
         LastActivity = Environment.TickCount64;
+        Sent?.Invoke(this, message);
     }
 
     public void SendSysEx(byte[] data)
@@ -78,7 +92,9 @@ public sealed unsafe class MidiOutputPort : IMidiOutputSink, IDisposable
             {
                 if (_handle == IntPtr.Zero) return;
                 if (WinMM.midiOutPrepareHeader(_handle, hdr, sizeof(WinMM.MIDIHDR)) != 0) return;
-                if (WinMM.midiOutLongMsg(_handle, hdr, sizeof(WinMM.MIDIHDR)) == 0)
+                int sendErr = WinMM.midiOutLongMsg(_handle, hdr, sizeof(WinMM.MIDIHDR));
+                if (sendErr != 0) LastError = "SysEx: " + WinMM.OutError(sendErr);
+                if (sendErr == 0)
                 {
                     // MIDI runs at ~3125 bytes/s; allow that plus a generous margin.
                     long deadline = Environment.TickCount64 + 2000 + data.Length / 2;

@@ -17,7 +17,7 @@ public enum DeviceState
 public sealed record DeviceStatus(string Name, bool IsInput, DeviceState State, string? Error);
 
 /// <summary>One line for the MIDI monitor.</summary>
-public readonly record struct MonitorEvent(DateTime Time, string Device, int Message, byte[]? SysEx, int RoutedTo);
+public readonly record struct MonitorEvent(DateTime Time, string Device, int Message, byte[]? SysEx, int RoutedTo, bool Outgoing = false);
 
 /// <summary>
 /// Owns the open devices and the router. All public methods are meant to be called from the UI thread;
@@ -41,6 +41,9 @@ public sealed class HubEngine : IDisposable
 
     /// <summary>When false, nothing is queued for the monitor.</summary>
     public volatile bool MonitorEnabled = true;
+
+    /// <summary>Also list what is sent to each output.</summary>
+    public volatile bool MonitorOutgoing = true;
 
     /// <summary>Set by the route editor's "Learn" buttons: gets (input name, note) for every note-on.</summary>
     public volatile Action<string, int>? NoteLearner;
@@ -97,7 +100,7 @@ public sealed class HubEngine : IDisposable
         foreach (var device in AvailableOutputs)
         {
             if (!neededOutputs.Contains(device.Name) || _outputs.ContainsKey(device.Name)) continue;
-            var port = new MidiOutputPort(device);
+            var port = new MidiOutputPort(device) { Sent = OnSent };
             try
             {
                 port.Open();
@@ -165,6 +168,50 @@ public sealed class HubEngine : IDisposable
         if (MonitorEnabled) Enqueue(new MonitorEvent(DateTime.Now, port.Name, message, null, routed));
     }
 
+    private void OnSent(MidiOutputPort port, int message)
+    {
+        if (MonitorEnabled && MonitorOutgoing)
+            Enqueue(new MonitorEvent(DateTime.Now, port.Name, message, null, 0, Outgoing: true));
+    }
+
+    /// <summary>
+    /// Plays middle C for 0.6 s on one channel of an output, so you can check the device makes sound
+    /// without any routing involved. Opens the port briefly if no route uses it.
+    /// Returns null on success, otherwise what went wrong.
+    /// </summary>
+    public string? SendTestNote(string output, int channel)
+    {
+        MidiOutputPort? temporary = null;
+        if (!_outputs.TryGetValue(output, out var port))
+        {
+            var device = AvailableOutputs.FirstOrDefault(d => d.Name == output);
+            if (device == null) return "the device is not connected";
+            temporary = new MidiOutputPort(device) { Sent = OnSent };
+            try
+            {
+                temporary.Open();
+            }
+            catch (Exception ex)
+            {
+                temporary.Dispose();
+                return ex.Message;
+            }
+            port = temporary;
+        }
+
+        int ch = Math.Clamp(channel, 1, 16) - 1;
+        port.SendShort(0x90 | ch | (60 << 8) | (100 << 16));
+        var error = port.LastError;
+        var p = port;
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(600);
+            p.SendShort(0x80 | ch | (60 << 8) | (64 << 16));
+            temporary?.Dispose();
+        });
+        return error;
+    }
+
     private void OnSysEx(MidiInputPort port, byte[] data)
     {
         int routed = _router.RouteSysEx(port.Name, data);
@@ -220,7 +267,12 @@ public sealed class HubEngine : IDisposable
 
     public DeviceStatus OutputStatus(string name)
     {
-        if (_outputs.ContainsKey(name)) return new(name, false, DeviceState.Open, null);
+        if (_outputs.TryGetValue(name, out var open))
+        {
+            return open.LastError is { } sendError
+                ? new(name, false, DeviceState.Error, "sending failed: " + sendError)
+                : new(name, false, DeviceState.Open, null);
+        }
         if (_errors.TryGetValue("out:" + name, out var err)) return new(name, false, DeviceState.Error, err);
         return AvailableOutputs.Any(d => d.Name == name)
             ? new(name, false, DeviceState.Idle, null)

@@ -82,6 +82,7 @@ public sealed class PatchCanvas : Control
     public event Action<Route>? EditRouteRequested;
     public event Action<string, string>? AddRouteRequested;
     public event Action<string>? RenameRequested;
+    public event Action<string, int>? TestNoteRequested;
 
     public PatchCanvas(HubEngine engine)
     {
@@ -385,7 +386,7 @@ public sealed class PatchCanvas : Control
             string state = status.State switch
             {
                 DeviceState.Offline => "not plugged in",
-                DeviceState.Error => "busy — used by another program?",
+                DeviceState.Error => status.Error?.StartsWith("sending failed") == true ? status.Error : "busy — used by another program?",
                 DeviceState.Idle => "connected",
                 _ => "connected · open",
             };
@@ -733,6 +734,17 @@ public sealed class PatchCanvas : Control
         menu.Items.Add(new ToolStripLabel(node.Device) { Font = new Font(Font, FontStyle.Bold) });
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Rename (nickname)…", null, (_, _) => RenameRequested?.Invoke(node.Device));
+        if (!node.IsInput)
+        {
+            menu.Items.Add("Send test note (middle C, channel 1)", null, (_, _) => TestNoteRequested?.Invoke(node.Device, 1));
+            var onChannel = new ToolStripMenuItem("Send test note on channel");
+            for (int ch = 1; ch <= 16; ch++)
+            {
+                int c = ch;
+                onChannel.DropDownItems.Add($"Channel {c}", null, (_, _) => TestNoteRequested?.Invoke(node.Device, c));
+            }
+            menu.Items.Add(onChannel);
+        }
 
         var others = _nodes.Where(n => n.IsInput != node.IsInput).ToList();
         if (others.Count > 0)
