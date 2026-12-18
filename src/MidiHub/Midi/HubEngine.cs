@@ -183,6 +183,33 @@ public sealed class HubEngine : IDisposable
     /// </summary>
     public string? SendTestNote(string output, int channel)
     {
+        int ch = Math.Clamp(channel, 1, 16) - 1;
+        return WithOutput(output,
+            port => port.SendShort(0x90 | ch | (60 << 8) | (100 << 16)),
+            port => port.SendShort(0x80 | ch | (60 << 8) | (64 << 16)));
+    }
+
+    /// <summary>
+    /// On all 16 channels: Reset All Controllers, then Volume (CC7) and Expression (CC11) to full.
+    /// Fixes an instrument that receives notes but stays silent because a channel's volume is at 0.
+    /// </summary>
+    public string? ResetControllers(string output) =>
+        WithOutput(output, port =>
+        {
+            for (int ch = 0; ch < 16; ch++)
+            {
+                port.SendShort(0xB0 | ch | (121 << 8));
+                port.SendShort(0xB0 | ch | (7 << 8) | (127 << 16));
+                port.SendShort(0xB0 | ch | (11 << 8) | (127 << 16));
+            }
+        }, null);
+
+    /// <summary>
+    /// Runs <paramref name="now"/> on an output (opening it briefly if no route uses it),
+    /// then <paramref name="after"/> 0.6 s later. Returns null on success, otherwise what went wrong.
+    /// </summary>
+    private string? WithOutput(string output, Action<MidiOutputPort> now, Action<MidiOutputPort>? after)
+    {
         MidiOutputPort? temporary = null;
         if (!_outputs.TryGetValue(output, out var port))
         {
@@ -201,14 +228,13 @@ public sealed class HubEngine : IDisposable
             port = temporary;
         }
 
-        int ch = Math.Clamp(channel, 1, 16) - 1;
-        port.SendShort(0x90 | ch | (60 << 8) | (100 << 16));
+        now(port);
         var error = port.LastError;
         var p = port;
         _ = Task.Run(async () =>
         {
             await Task.Delay(600);
-            p.SendShort(0x80 | ch | (60 << 8) | (64 << 16));
+            after?.Invoke(p);
             temporary?.Dispose();
         });
         return error;

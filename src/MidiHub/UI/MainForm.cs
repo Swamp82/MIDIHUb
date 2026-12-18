@@ -75,6 +75,13 @@ public sealed class MainForm : Form
         _canvas.AddRouteRequested += (i, o) => AddRoute(i, o);
         _canvas.RenameRequested += RenameDevice;
         _canvas.TestNoteRequested += SendTestNote;
+        _canvas.ResetControllersRequested += output =>
+        {
+            var error = _engine.ResetControllers(output);
+            SetStatus(error == null
+                ? $"Reset controllers and set volume/expression to full on all 16 channels of {_engine.Config.OutputName(output)}."
+                : $"Could not send to {_engine.Config.OutputName(output)}: {error}");
+        };
 
         BuildMenu();
         BuildLayout();
@@ -312,7 +319,9 @@ public sealed class MainForm : Form
         };
         _palette.DoubleClick += (_, _) =>
         {
-            if (_palette.SelectedItems.Count > 0 && _palette.SelectedItems[0].Tag is string key) _canvas.PlaceDevice(key);
+            if (_palette.SelectedItems.Count == 0 || _palette.SelectedItems[0].Tag is not string key) return;
+            if (_engine.Config.Board.ContainsKey(key)) _canvas.Reveal(key);
+            else _canvas.PlaceDevice(key);
         };
         _palette.Resize += (_, _) => _palette.Columns[0].Width = Math.Max(100, _palette.ClientSize.Width - 4);
 
@@ -324,8 +333,8 @@ public sealed class MainForm : Form
 
         var paletteHint = new Label
         {
-            Text = "Detected MIDI devices that are not on the board yet. Drag one onto the board (or double-click it). " +
-                   "New devices show up here as soon as you plug them in.",
+            Text = "Every MIDI port Windows reports. Drag one onto the board, or double-click to place it " +
+                   "(or to find its block if it is already there). New devices appear as soon as you plug them in.",
             Dock = DockStyle.Top,
             AutoSize = false,
             Height = 64,
@@ -340,7 +349,24 @@ public sealed class MainForm : Form
 
         var boardSplit = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Vertical, FixedPanel = FixedPanel.Panel1 };
         boardSplit.Panel1.Controls.Add(paletteGroup);
+        var zoomLabel = new Label { AutoSize = true, Padding = new Padding(6, 7, 6, 0), Text = "100%" };
+        var zoomBar = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = false, Padding = new Padding(2) };
+        zoomBar.Controls.Add(MakeButton("Fit all", (_, _) => _canvas.FitAll()));
+        zoomBar.Controls.Add(MakeButton("−", (_, _) => _canvas.SetZoom(_canvas.Zoom / 1.2f)));
+        zoomBar.Controls.Add(MakeButton("+", (_, _) => _canvas.SetZoom(_canvas.Zoom * 1.2f)));
+        zoomBar.Controls.Add(MakeButton("100%", (_, _) => _canvas.SetZoom(1f)));
+        zoomBar.Controls.Add(zoomLabel);
+        zoomBar.Controls.Add(new Label
+        {
+            AutoSize = true,
+            Padding = new Padding(12, 7, 0, 0),
+            ForeColor = SystemColors.GrayText,
+            Text = "Mouse wheel zooms · drag empty space to pan",
+        });
+        foreach (Control c in zoomBar.Controls) if (c is Button b) b.MinimumSize = new Size(44, 0);
+        _canvas.ZoomChanged += () => zoomLabel.Text = $"{_canvas.Zoom * 100:0}%";
         boardSplit.Panel2.Controls.Add(_canvas);
+        boardSplit.Panel2.Controls.Add(zoomBar);
 
         var tabs = new TabControl { Dock = DockStyle.Fill, Padding = new Point(14, 4) };
         var boardTab = new TabPage("Patch board");
@@ -539,17 +565,18 @@ public sealed class MainForm : Form
             foreach (var d in devices)
             {
                 var key = isInput ? BoardKeys.Input(d.Name) : BoardKeys.Output(d.Name);
-                if (_engine.Config.Board.ContainsKey(key)) continue;
-                bool isNew = _newDevices.Contains(key);
+                bool onBoard = _engine.Config.Board.ContainsKey(key);
+                bool isNew = _newDevices.Contains(key) && !onBoard;
                 var status = isInput ? _engine.InputStatus(d.Name) : _engine.OutputStatus(d.Name);
-                var item = new ListViewItem((isInput ? "▸  " : "◂  ") + _engine.Config.DisplayNameOf(key) + (isNew ? "   (new)" : ""))
+                var item = new ListViewItem((isInput ? "▸  " : "◂  ") + _engine.Config.DisplayNameOf(key) + (isNew ? "   (new)" : onBoard ? "   ✓ on board" : ""))
                 {
                     Tag = key,
                     Group = _palette.Groups[isInput ? 0 : 1],
                     ToolTipText = d.Name + (status.State == DeviceState.Error ? "\nBusy: " + status.Error : "") +
-                                  "\nDrag onto the board.",
+                                  (onBoard ? "\nOn the board. Double-click to find its block." : "\nDrag onto the board, or double-click."),
                 };
                 if (isNew) item.Font = bold;
+                if (onBoard) item.ForeColor = SystemColors.GrayText;
                 if (status.State == DeviceState.Error) item.ForeColor = Color.Firebrick;
                 _palette.Items.Add(item);
             }
@@ -558,7 +585,7 @@ public sealed class MainForm : Form
 
         _paletteEmpty.Text = _engine.AvailableInputs.Count + _engine.AvailableOutputs.Count == 0
             ? "No MIDI devices found. Plug in a USB-MIDI keyboard or adapter — it will appear here automatically."
-            : _palette.Items.Count == 0 ? "All detected devices are on the board." : "";
+            : "";
         _paletteEmpty.Visible = _paletteEmpty.Text.Length > 0;
     }
 

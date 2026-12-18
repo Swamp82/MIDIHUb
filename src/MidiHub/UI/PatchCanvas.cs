@@ -83,6 +83,7 @@ public sealed class PatchCanvas : Control
     public event Action<string, string>? AddRouteRequested;
     public event Action<string>? RenameRequested;
     public event Action<string, int>? TestNoteRequested;
+    public event Action<string>? ResetControllersRequested;
 
     public PatchCanvas(HubEngine engine)
     {
@@ -94,7 +95,97 @@ public sealed class PatchCanvas : Control
         TabStop = true;
     }
 
-    private float S => DeviceDpi / 96f;
+    private float _zoom = 1f;
+    private Font? _zoomFont;
+    private bool _fittedOnce;
+
+    public const float MinZoom = 0.35f, MaxZoom = 2f;
+
+    /// <summary>Pixels per board unit: screen DPI times zoom.</summary>
+    private float S => DeviceDpi / 96f * _zoom;
+
+    /// <summary>The control's font scaled with the zoom.</summary>
+    private Font ZoomFont => _zoomFont ??= new Font(Font.FontFamily, Math.Max(5f, Font.Size * _zoom), Font.Style);
+
+    public float Zoom => _zoom;
+
+    /// <summary>Zooms around a point on screen (default: the centre), keeping that point still.</summary>
+    public void SetZoom(float zoom, PointF? around = null)
+    {
+        zoom = Math.Clamp(zoom, MinZoom, MaxZoom);
+        if (Math.Abs(zoom - _zoom) < 0.001f) return;
+        var anchor = around ?? new PointF(Width / 2f, Height / 2f);
+        float boardX = (anchor.X - _pan.X) / S, boardY = (anchor.Y - _pan.Y) / S;
+        _zoom = zoom;
+        _zoomFont?.Dispose();
+        _zoomFont = null;
+        _pan = new PointF(anchor.X - boardX * S, anchor.Y - boardY * S);
+        Relayout();
+        ZoomChanged?.Invoke();
+    }
+
+    public event Action? ZoomChanged;
+
+    /// <summary>Zooms and pans so every block is visible.</summary>
+    public void FitAll()
+    {
+        var board = _engine.Config.Board;
+        if (board.Count == 0 || Width < 50 || Height < 50)
+        {
+            _pan = PointF.Empty;
+            SetZoom(1f);
+            Relayout();
+            return;
+        }
+        float minX = board.Values.Min(p => p.X), minY = board.Values.Min(p => p.Y);
+        float maxX = board.Values.Max(p => p.X) + NodeW, maxY = board.Values.Max(p => p.Y) + NodeH;
+        const float margin = 40;
+        float dpi = DeviceDpi / 96f;
+        float zoom = Math.Min((Width - 2 * margin) / ((maxX - minX) * dpi), (Height - 2 * margin) / ((maxY - minY) * dpi));
+        _zoom = Math.Clamp(Math.Min(zoom, 1.25f), MinZoom, MaxZoom);
+        _zoomFont?.Dispose();
+        _zoomFont = null;
+        float s = S;
+        _pan = new PointF(
+            (Width - (maxX - minX) * s) / 2 - minX * s,
+            (Height - (maxY - minY) * s) / 2 - minY * s);
+        Relayout();
+        ZoomChanged?.Invoke();
+    }
+
+    /// <summary>Centres the view on a block and selects it (used by the device list).</summary>
+    public void Reveal(string key)
+    {
+        var node = _nodes.FirstOrDefault(n => n.Key == key);
+        if (node == null) return;
+        _pan = new PointF(_pan.X + Width / 2f - node.Rect.X - node.Rect.Width / 2,
+                          _pan.Y + Height / 2f - node.Rect.Y - node.Rect.Height / 2);
+        _selectedNode = node;
+        _selectedRoute = null;
+        Relayout();
+        Focus();
+    }
+
+    private bool AnyNodeOffScreen() =>
+        _nodes.Any(n => n.Rect.Right < 10 || n.Rect.Bottom < 10 || n.Rect.Left > Width - 10 || n.Rect.Top > Height - 10);
+
+    protected override void OnSizeChanged(EventArgs e)
+    {
+        base.OnSizeChanged(e);
+        // The first time the board has a real size, make sure nothing saved earlier is out of sight.
+        if (!_fittedOnce && Width > 100 && Height > 100 && _nodes.Count > 0)
+        {
+            _fittedOnce = true;
+            Relayout();
+            if (AnyNodeOffScreen()) FitAll();
+        }
+    }
+
+    protected override void OnMouseWheel(MouseEventArgs e)
+    {
+        base.OnMouseWheel(e);
+        SetZoom(_zoom * (e.Delta > 0 ? 1.15f : 1 / 1.15f), e.Location);
+    }
 
     // ------------------------------------------------------------ model
 
@@ -102,6 +193,19 @@ public sealed class PatchCanvas : Control
     public void Rebuild()
     {
         var board = _engine.Config.Board;
+        if (board.Count > 0)
+        {
+            float minX = board.Values.Min(p => p.X), minY = board.Values.Min(p => p.Y);
+            if (minX < 0 || minY < 0)
+            {
+                foreach (var p in board.Values)
+                {
+                    p.X -= Math.Min(0, minX);
+                    p.Y -= Math.Min(0, minY);
+                }
+                _fittedOnce = false; // re-check visibility once laid out
+            }
+        }
         foreach (var r in _engine.Config.Routes)
         {
             if (r.Input.Length > 0) EnsureOnBoard(BoardKeys.Input(r.Input));
@@ -117,6 +221,11 @@ public sealed class PatchCanvas : Control
         if (_selectedNode != null) _selectedNode = _nodes.FirstOrDefault(n => n.Key == _selectedNode.Key);
         if (_selectedRoute != null && !_engine.Config.Routes.Contains(_selectedRoute)) _selectedRoute = null;
         Relayout();
+        if (!_fittedOnce && Width > 100 && Height > 100 && _nodes.Count > 0)
+        {
+            _fittedOnce = true;
+            if (AnyNodeOffScreen()) FitAll();
+        }
     }
 
     /// <summary>Puts a device on the board at a free spot in its column (no-op if it is already there).</summary>
@@ -137,7 +246,7 @@ public sealed class PatchCanvas : Control
         {
             float x = (pt.X - _pan.X) / S - NodeW / 2;
             float y = (pt.Y - _pan.Y) / S - NodeH / 2;
-            _engine.Config.Board[key] = new BoardPosition { X = SnapTo(x), Y = SnapTo(y) };
+            _engine.Config.Board[key] = new BoardPosition { X = Math.Max(0, SnapTo(x)), Y = Math.Max(0, SnapTo(y)) };
         }
         else
         {
@@ -157,8 +266,8 @@ public sealed class PatchCanvas : Control
         var outputs = board.Keys.Where(k => !BoardKeys.IsInput(k)).OrderBy(k => k).ToList();
         for (int i = 0; i < inputs.Count; i++) board[inputs[i]] = new BoardPosition { X = 40, Y = 40 + i * (NodeH + 30) };
         for (int i = 0; i < outputs.Count; i++) board[outputs[i]] = new BoardPosition { X = 480, Y = 40 + i * (NodeH + 30) };
-        _pan = PointF.Empty;
         Rebuild();
+        FitAll();
         BoardChanged?.Invoke();
     }
 
@@ -208,7 +317,7 @@ public sealed class PatchCanvas : Control
             if (!route.Enabled) text = "off · " + text;
             if (text.Length > 42) text = text[..41] + "…";
             wire.LabelText = text;
-            var size = TextRenderer.MeasureText(text, Font);
+            var size = TextRenderer.MeasureText(text, ZoomFont);
             wire.Label = new RectangleF(wire.Mid.X - size.Width / 2f - 6 * s, wire.Mid.Y - size.Height / 2f - 2 * s,
                 size.Width + 12 * s, size.Height + 4 * s);
         }
@@ -338,7 +447,7 @@ public sealed class PatchCanvas : Control
             using var border = new Pen(selected ? SelectColor : color, 1.2f * s);
             g.FillPath(bg, path);
             g.DrawPath(border, path);
-            TextRenderer.DrawText(g, w.LabelText, Font, Rectangle.Round(w.Label), TextColor,
+            TextRenderer.DrawText(g, w.LabelText, ZoomFont, Rectangle.Round(w.Label), TextColor,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
         }
     }
@@ -377,7 +486,7 @@ public sealed class PatchCanvas : Control
 
             var title = _engine.Config.NameOf(n.Key);
             var titleRect = Rectangle.Round(new RectangleF(rect.X + 10 * s, rect.Y, rect.Width - 20 * s, HeaderH * s));
-            using var bold = new Font(Font, FontStyle.Bold);
+            using var bold = new Font(ZoomFont, FontStyle.Bold);
             TextRenderer.DrawText(g, title, bold, titleRect, Color.White,
                 TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix |
                 (n.IsInput ? TextFormatFlags.Left : TextFormatFlags.Right));
@@ -394,7 +503,7 @@ public sealed class PatchCanvas : Control
                 _ => "connected · open",
             };
             var subRect = Rectangle.Round(new RectangleF(rect.X + 12 * s, rect.Y + HeaderH * s, rect.Width - 24 * s, (NodeH - HeaderH) * s));
-            TextRenderer.DrawText(g, role + "\n" + state, Font, subRect,
+            TextRenderer.DrawText(g, role + "\n" + state, ZoomFont, subRect,
                 status.State is DeviceState.Error ? Color.FromArgb(255, 150, 150) : SubTextColor,
                 TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix |
                 (n.IsInput ? TextFormatFlags.Left : TextFormatFlags.Right));
@@ -539,8 +648,8 @@ public sealed class PatchCanvas : Control
         }
         if (_dragNode != null)
         {
-            float x = SnapTo((e.X - _dragOffset.Width - _pan.X) / S);
-            float y = SnapTo((e.Y - _dragOffset.Height - _pan.Y) / S);
+            float x = Math.Max(0, SnapTo((e.X - _dragOffset.Width - _pan.X) / S));
+            float y = Math.Max(0, SnapTo((e.Y - _dragOffset.Height - _pan.Y) / S));
             var pos = _engine.Config.Board[_dragNode.Key];
             if (pos.X != x || pos.Y != y)
             {
@@ -748,6 +857,7 @@ public sealed class PatchCanvas : Control
                 onChannel.DropDownItems.Add($"Channel {c}", null, (_, _) => TestNoteRequested?.Invoke(node.Device, c));
             }
             menu.Items.Add(onChannel);
+            menu.Items.Add("Reset volume && controllers (all channels)", null, (_, _) => ResetControllersRequested?.Invoke(node.Device));
         }
 
         var others = _nodes.Where(n => n.IsInput != node.IsInput).ToList();
@@ -781,17 +891,16 @@ public sealed class PatchCanvas : Control
             Rebuild();
             BoardChanged?.Invoke();
         });
-        menu.Items.Add("Reset view position", null, (_, _) =>
-        {
-            _pan = PointF.Empty;
-            Relayout();
-        });
+        menu.Items.Add("Fit everything in view", null, (_, _) => FitAll());
+        menu.Items.Add("Zoom 100%", null, (_, _) => SetZoom(1f));
         menu.Show(this, at);
     }
 
     protected override void OnFontChanged(EventArgs e)
     {
         base.OnFontChanged(e);
+        _zoomFont?.Dispose();
+        _zoomFont = null;
         Relayout();
     }
 
