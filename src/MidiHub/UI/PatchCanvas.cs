@@ -20,13 +20,11 @@ public sealed class PatchCanvas : Control
 
     private const float NodeW = 210, NodeH = 60, HeaderH = 24, PortR = 8, Snap = 10;
 
-    private static readonly Color Background = Color.FromArgb(30, 32, 38);
-    private static readonly Color GridDot = Color.FromArgb(52, 55, 64);
-    private static readonly Color NodeBody = Color.FromArgb(44, 47, 56);
-    private static readonly Color InputAccent = Color.FromArgb(38, 166, 154);
-    private static readonly Color OutputAccent = Color.FromArgb(230, 140, 60);
-    private static readonly Color OfflineAccent = Color.FromArgb(100, 104, 112);
-    private static readonly Color ErrorAccent = Color.FromArgb(200, 70, 70);
+    private static readonly Color Background = Color.FromArgb(26, 27, 33);
+    private static readonly Color GridDot = Color.FromArgb(48, 51, 61);
+    private static readonly Color NodeBody = Theme.Surface;
+    private static readonly Color OfflineAccent = Theme.Offline;
+    private static readonly Color ErrorAccent = Theme.Error;
     private static readonly Color WireColor = Color.FromArgb(110, 170, 255);
     private static readonly Color WireActive = Color.FromArgb(120, 235, 130);
     private static readonly Color WireOff = Color.FromArgb(95, 98, 108);
@@ -84,6 +82,7 @@ public sealed class PatchCanvas : Control
     public event Action<string>? RenameRequested;
     public event Action<string, int>? TestNoteRequested;
     public event Action<string>? ResetControllersRequested;
+    public event Action<string>? StyleRequested;
 
     public PatchCanvas(HubEngine engine)
     {
@@ -460,7 +459,7 @@ public sealed class PatchCanvas : Control
         {
             DeviceState.Offline => OfflineAccent,
             DeviceState.Error => ErrorAccent,
-            _ => n.IsInput ? InputAccent : OutputAccent,
+            _ => Theme.Parse(DeviceStyles.ColorOf(_engine.Config, n.Device)),
         };
         var rect = n.Rect;
         bool selected = ReferenceEquals(n, _selectedNode);
@@ -484,17 +483,30 @@ public sealed class PatchCanvas : Control
             using var border = new Pen(selected ? SelectColor : Color.FromArgb(70, 74, 86), (selected ? 2.2f : 1f) * s);
             g.DrawPath(border, path);
 
+            // icon in the header, on the side away from the port
+            float ic = (HeaderH - 6) * s;
+            var iconBox = n.IsInput
+                ? new RectangleF(rect.X + 7 * s, rect.Y + 3 * s, ic, ic)
+                : new RectangleF(rect.Right - 7 * s - ic, rect.Y + 3 * s, ic, ic);
+            using (var iconBg = new SolidBrush(Color.FromArgb(50, 0, 0, 0)))
+            using (var iconPath = DeviceIcons.RoundedRect(iconBox, 4 * s))
+                g.FillPath(iconBg, iconPath);
+            float inset = ic * 0.18f;
+            DeviceIcons.Draw(g, DeviceStyles.KindOf(_engine.Config, n.Device), RectangleF.Inflate(iconBox, -inset, -inset), Theme.OnColor(accent));
+
             var title = _engine.Config.NameOf(n.Key);
-            var titleRect = Rectangle.Round(new RectangleF(rect.X + 10 * s, rect.Y, rect.Width - 20 * s, HeaderH * s));
+            var titleRect = Rectangle.Round(n.IsInput
+                ? new RectangleF(iconBox.Right + 6 * s, rect.Y, rect.Right - iconBox.Right - 14 * s, HeaderH * s)
+                : new RectangleF(rect.X + 10 * s, rect.Y, iconBox.Left - rect.X - 16 * s, HeaderH * s));
             using var bold = new Font(ZoomFont, FontStyle.Bold);
-            TextRenderer.DrawText(g, title, bold, titleRect, Color.White,
+            TextRenderer.DrawText(g, title, bold, titleRect, Theme.OnColor(accent),
                 TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix |
                 (n.IsInput ? TextFormatFlags.Left : TextFormatFlags.Right));
 
             // With a nickname, show the real Windows port too, so it is always clear which port this is.
             string role = _engine.Config.AliasOf(n.Key) != null
                 ? (n.IsInput ? "IN ▸ " : "OUT ◂ ") + n.Device
-                : n.IsInput ? "Input ▸ plays into the hub" : "Output ◂ receives from the hub";
+                : n.IsInput ? "IN ▸ plays into the hub" : "OUT ◂ receives from the hub";
             string state = status.State switch
             {
                 DeviceState.Offline => "not plugged in",
@@ -847,6 +859,7 @@ public sealed class PatchCanvas : Control
         menu.Items.Add(new ToolStripLabel(node.Device) { Font = new Font(Font, FontStyle.Bold) });
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Rename (nickname)…", null, (_, _) => RenameRequested?.Invoke(node.Key));
+        menu.Items.Add("Colour && icon…", null, (_, _) => StyleRequested?.Invoke(node.Device));
         if (!node.IsInput)
         {
             menu.Items.Add("Send test note (middle C, channel 1)", null, (_, _) => TestNoteRequested?.Invoke(node.Device, 1));

@@ -35,6 +35,8 @@ internal static class InputDialog
         form.Controls.Add(layout);
         form.AcceptButton = ok;
         form.CancelButton = cancel;
+        Theme.Apply(form);
+        Theme.StyleButton(ok, Theme.Accent);
         return form.ShowDialog(owner) == DialogResult.OK ? box.Text : null;
     }
 }

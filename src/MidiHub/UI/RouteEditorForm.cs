@@ -132,6 +132,7 @@ public sealed class RouteEditorForm : Form
 
         Controls.Add(grid);
         AcceptButton = ok;
+        Theme.Apply(this);
         CancelButton = cancel;
 
         _inChannel.Items.Add("All channels");

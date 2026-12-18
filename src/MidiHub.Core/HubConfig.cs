@@ -29,6 +29,12 @@ public sealed class HubConfig
     /// </summary>
     public Dictionary<string, BoardPosition> Board { get; set; } = new();
 
+    /// <summary>
+    /// Device name (without "in:"/"out:") → colour and icon. One style per physical device, so a keyboard's
+    /// input and output ports look the same. Devices without an entry get a colour and an icon guessed from their name.
+    /// </summary>
+    public Dictionary<string, DeviceStyle> Styles { get; set; } = new();
+
     public bool MinimizeToTray { get; set; } = true;
 
     public bool StartMinimized { get; set; }
@@ -60,6 +66,7 @@ public sealed class HubConfig
             config.Version = 2;
         }
         config.Board ??= new();
+        config.Styles ??= new();
         foreach (var r in config.Routes) r.Normalize();
         return config;
     }
@@ -92,6 +99,88 @@ public sealed class HubConfig
     /// <summary>"Nickname  [Windows name]", or just the Windows name.</summary>
     public string DisplayNameOf(string key) =>
         AliasOf(key) is { } alias ? $"{alias}  [{BoardKeys.Device(key)}]" : BoardKeys.Device(key);
+}
+
+/// <summary>What a device is, which picks the icon drawn for it.</summary>
+public enum DeviceKind
+{
+    Auto,
+    Keyboard,
+    Pads,
+    Synth,
+    Drums,
+    Controller,
+    Wireless,
+    Interface,
+    Computer,
+    Generic,
+}
+
+public sealed class DeviceStyle
+{
+    /// <summary>"#RRGGBB", or null for the automatic colour.</summary>
+    public string? Color { get; set; }
+
+    public DeviceKind Icon { get; set; } = DeviceKind.Auto;
+
+    public bool IsDefault => string.IsNullOrEmpty(Color) && Icon == DeviceKind.Auto;
+}
+
+public static class DeviceStyles
+{
+    /// <summary>The colours offered in the picker; automatic colours are taken from this list too.</summary>
+    public static readonly string[] Palette =
+    {
+        "#4F8CFF", "#22B8A6", "#F28C38", "#E5484D", "#A970FF",
+        "#F5C542", "#4CC36A", "#EC6CB9", "#7A8699", "#3FB8E8",
+    };
+
+    public static DeviceStyle Of(HubConfig config, string device) =>
+        config.Styles.TryGetValue(device, out var s) ? s : new DeviceStyle();
+
+    /// <summary>The device's chosen colour, or a stable automatic one picked from its name.</summary>
+    public static string ColorOf(HubConfig config, string device)
+    {
+        var c = Of(config, device).Color;
+        if (!string.IsNullOrEmpty(c) && IsHexColor(c)) return c;
+        int hash = 17;
+        foreach (char ch in device) hash = unchecked(hash * 31 + ch);
+        return Palette[(int)((uint)hash % Palette.Length)];
+    }
+
+    /// <summary>The device's chosen icon, or one guessed from its Windows name.</summary>
+    public static DeviceKind KindOf(HubConfig config, string device)
+    {
+        var k = Of(config, device).Icon;
+        return k != DeviceKind.Auto ? k : Guess(device);
+    }
+
+    public static void Set(HubConfig config, string device, string? color, DeviceKind icon)
+    {
+        var style = new DeviceStyle { Color = string.IsNullOrEmpty(color) ? null : color, Icon = icon };
+        if (style.IsDefault) config.Styles.Remove(device);
+        else config.Styles[device] = style;
+    }
+
+    public static bool IsHexColor(string s) =>
+        s.Length == 7 && s[0] == '#' && s.Skip(1).All(Uri.IsHexDigit);
+
+    public static DeviceKind Guess(string name)
+    {
+        var n = name.ToLowerInvariant();
+        bool Has(params string[] words) => words.Any(n.Contains);
+        if (Has("loopmidi", "virtual", "wavetable", "microsoft", "loopbe", "rtpmidi", "network")) return DeviceKind.Computer;
+        if (Has("wireless", "bluetooth", "widi", "wi-fi", "wifi")) return DeviceKind.Wireless;
+        if (Has("drum", "td-", "dtx", "alesis nitro")) return DeviceKind.Drums;
+        if (Has("pad", "mpd", "launchpad", "maschine", "beatstep")) return DeviceKind.Pads;
+        if (Has("piano", "keys", "keyboard", "casio", "yamaha", "kawai", "nord", "keystation", "keylab", "oxygen", "smk", "key"))
+            return DeviceKind.Keyboard;
+        if (Has("synth", "fm-", "fm1", "fm-1", "moog", "minilogue", "microkorg", "juno", "volca", "module"))
+            return DeviceKind.Synth;
+        if (Has("fader", "control", "nanokontrol", "x-touch", "midimix")) return DeviceKind.Controller;
+        if (Has("usb-midi", "usb midi", "midisport", "um-one", "uno", "interface", "midiport", "cable")) return DeviceKind.Interface;
+        return DeviceKind.Generic;
+    }
 }
 
 public sealed class BoardPosition
