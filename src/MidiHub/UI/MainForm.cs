@@ -495,7 +495,7 @@ public sealed class MainForm : Form
             var addedOffBoard = added.Where(k => !_engine.Config.Board.ContainsKey(k)).ToList();
             if (addedOffBoard.Count > 0)
             {
-                var names = string.Join(", ", addedOffBoard.Select(k => _engine.Config.ShortName(BoardKeys.Device(k))).Distinct());
+                var names = string.Join(", ", addedOffBoard.Select(k => _engine.Config.NameOf(k)).Distinct());
                 SetStatus($"New MIDI device detected: {names} — drag it from \"Available devices\" onto the board.");
                 _tray.ShowBalloonTip(3000, "New MIDI device", names, ToolTipIcon.Info);
             }
@@ -510,7 +510,7 @@ public sealed class MainForm : Form
             .ToList();
         if (problems.Count > 0)
         {
-            SetStatus($"Could not open {string.Join(", ", problems.Select(p => _engine.Config.ShortName(p.Name)))} — " +
+            SetStatus($"Could not open {string.Join(", ", problems.Select(p => p.IsInput ? _engine.Config.InputName(p.Name) : _engine.Config.OutputName(p.Name)))} — " +
                       "is another program (a DAW?) using it? Close it, then press F5.");
         }
     }
@@ -542,7 +542,7 @@ public sealed class MainForm : Form
                 if (_engine.Config.Board.ContainsKey(key)) continue;
                 bool isNew = _newDevices.Contains(key);
                 var status = isInput ? _engine.InputStatus(d.Name) : _engine.OutputStatus(d.Name);
-                var item = new ListViewItem((isInput ? "▸  " : "◂  ") + _engine.Config.ShortName(d.Name) + (isNew ? "   (new)" : ""))
+                var item = new ListViewItem((isInput ? "▸  " : "◂  ") + _engine.Config.DisplayNameOf(key) + (isNew ? "   (new)" : ""))
                 {
                     Tag = key,
                     Group = _palette.Groups[isInput ? 0 : 1],
@@ -585,7 +585,7 @@ public sealed class MainForm : Form
         {
             int widest = 120;
             foreach (var input in _matrixInputs)
-                widest = Math.Max(widest, (int)g.MeasureString(_engine.Config.ShortName(input) + "  (offline)", _matrix.Font).Width + 36);
+                widest = Math.Max(widest, (int)g.MeasureString(_engine.Config.InputName(input) + "  (offline)", _matrix.Font).Width + 36);
             _matrix.RowHeadersWidth = Math.Min(widest, 320);
         }
 
@@ -594,7 +594,7 @@ public sealed class MainForm : Form
             var status = _engine.OutputStatus(output);
             var column = new DataGridViewCheckBoxColumn
             {
-                HeaderText = _engine.Config.ShortName(output) + StatusSuffix(status),
+                HeaderText = _engine.Config.OutputName(output) + StatusSuffix(status),
                 ThreeState = true,
                 Width = 110,
                 SortMode = DataGridViewColumnSortMode.NotSortable,
@@ -619,7 +619,7 @@ public sealed class MainForm : Form
             int index = _matrix.Rows.Add();
             var row = _matrix.Rows[index];
             var status = _engine.InputStatus(input);
-            row.HeaderCell.Value = _engine.Config.ShortName(input) + StatusSuffix(status);
+            row.HeaderCell.Value = _engine.Config.InputName(input) + StatusSuffix(status);
             row.HeaderCell.ToolTipText = DeviceTooltip(status, "Input");
             row.Tag = input;
             if (_matrixOutputs.Count > 0) UpdateMatrixRow(index);
@@ -640,7 +640,8 @@ public sealed class MainForm : Form
     {
         var sb = new StringBuilder();
         sb.AppendLine($"{kind}: {s.Name}");
-        if (_engine.Config.Aliases.TryGetValue(s.Name, out var alias)) sb.AppendLine($"Nickname: {alias}");
+        if (_engine.Config.AliasOf(s.IsInput ? BoardKeys.Input(s.Name) : BoardKeys.Output(s.Name)) is { } alias)
+            sb.AppendLine($"Nickname: {alias}");
         sb.Append(s.State switch
         {
             DeviceState.Open => "Connected and open.",
@@ -672,7 +673,7 @@ public sealed class MainForm : Form
             cell.Style.SelectionBackColor = custom ? CustomRouteColor : _matrix.DefaultCellStyle.BackColor;
 
             cell.ToolTipText = routes.Count == 0
-                ? $"{_engine.Config.ShortName(input)} → {_engine.Config.ShortName(output)}\nClick to connect."
+                ? $"{_engine.Config.InputName(input)} → {_engine.Config.OutputName(output)}\nClick to connect."
                 : string.Join("\n", routes.Select(r =>
                       (r.Enabled ? "● " : "○ (off) ") + (r.Name.Length > 0 ? r.Name + ": " : "") + r.Describe()))
                   + "\nClick to switch on/off, right-click for settings.";
@@ -750,7 +751,7 @@ public sealed class MainForm : Form
     {
         var routes = _engine.Config.Routes.Where(r => r.Input == input && r.Output == output).ToList();
         var menu = new ContextMenuStrip();
-        menu.Items.Add(new ToolStripLabel($"{_engine.Config.ShortName(input)} → {_engine.Config.ShortName(output)}")
+        menu.Items.Add(new ToolStripLabel($"{_engine.Config.InputName(input)} → {_engine.Config.OutputName(output)}")
         {
             Font = new Font(Font, FontStyle.Bold),
         });
@@ -785,11 +786,12 @@ public sealed class MainForm : Form
         var menu = new ContextMenuStrip();
         menu.Items.Add(new ToolStripLabel(device) { Font = new Font(Font, FontStyle.Bold) });
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("Rename (nickname)…", null, (_, _) => RenameDevice(device));
-        if (_engine.Config.Aliases.ContainsKey(device))
+        var key = isInput ? BoardKeys.Input(device) : BoardKeys.Output(device);
+        menu.Items.Add("Rename (nickname)…", null, (_, _) => RenameDevice(key));
+        if (_engine.Config.Aliases.ContainsKey(key))
             menu.Items.Add("Clear nickname", null, (_, _) =>
             {
-                _engine.Config.Aliases.Remove(device);
+                _engine.Config.Aliases.Remove(key);
                 RefreshAll();
                 MarkDirty();
             });
@@ -812,13 +814,21 @@ public sealed class MainForm : Form
         menu.Show(Cursor.Position);
     }
 
-    private void RenameDevice(string device)
+    /// <param name="key">Board key: nicknames for a device's input and output port are separate.</param>
+    private void RenameDevice(string key)
     {
-        _engine.Config.Aliases.TryGetValue(device, out var current);
-        var name = InputDialog.Show(this, "Nickname", $"Nickname for \"{device}\"\n(e.g. \"Stage piano\", \"Lower keyboard\"):", current ?? "");
+        var device = BoardKeys.Device(key);
+        var kind = BoardKeys.IsInput(key) ? "input" : "output";
+        _engine.Config.Aliases.TryGetValue(key, out var current);
+        var name = InputDialog.Show(this, "Nickname",
+            $"Nickname for the {kind} port \"{device}\"\n(e.g. \"Casio\", \"Lower keyboard\").\n\n" +
+            (BoardKeys.IsInput(key)
+                ? "Tip: play the keyboard first — the block of the port it uses flashes green."
+                : "Tip: right-click → Send test note first, to hear which instrument this port reaches."),
+            current ?? "");
         if (name == null) return;
-        if (string.IsNullOrWhiteSpace(name)) _engine.Config.Aliases.Remove(device);
-        else _engine.Config.Aliases[device] = name.Trim();
+        if (string.IsNullOrWhiteSpace(name)) _engine.Config.Aliases.Remove(key);
+        else _engine.Config.Aliases[key] = name.Trim();
         RefreshAll();
         MarkDirty();
     }
@@ -838,8 +848,8 @@ public sealed class MainForm : Form
                 Checked = r.Enabled,
                 Tag = r,
             };
-            item.SubItems.Add(_engine.Config.ShortName(r.Input));
-            item.SubItems.Add(_engine.Config.ShortName(r.Output));
+            item.SubItems.Add(_engine.Config.InputName(r.Input));
+            item.SubItems.Add(_engine.Config.OutputName(r.Output));
             item.SubItems.Add(r.Describe());
             item.SubItems.Add(r.Name);
 
@@ -1022,7 +1032,7 @@ public sealed class MainForm : Form
     {
         // Always show the real Windows port name, so two ports of one keyboard can't be confused.
         var device = e.Device;
-        if (_engine.Config.Aliases.TryGetValue(e.Device, out var alias) && !string.IsNullOrWhiteSpace(alias))
+        if (_engine.Config.AliasOf(e.Outgoing ? BoardKeys.Output(e.Device) : BoardKeys.Input(e.Device)) is { } alias)
             device = $"{alias} [{e.Device}]";
         string hex, text;
         if (e.SysEx != null)
@@ -1059,9 +1069,9 @@ public sealed class MainForm : Form
     {
         var error = _engine.SendTestNote(output, channel);
         SetStatus(error == null
-            ? $"Test note (middle C, channel {channel}) sent to {_engine.Config.ShortName(output)}. " +
+            ? $"Test note (middle C, channel {channel}) sent to {_engine.Config.OutputName(output)}. " +
               "No sound? Try another channel, or the device's other MIDI port if it has several."
-            : $"Could not send to {_engine.Config.ShortName(output)}: {error}");
+            : $"Could not send to {_engine.Config.OutputName(output)}: {error}");
         RefreshAll();
     }
 

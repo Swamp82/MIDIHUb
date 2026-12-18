@@ -6,11 +6,15 @@ namespace MidiHub.Core;
 /// <summary>Everything the app saves: routes, device nicknames and options.</summary>
 public sealed class HubConfig
 {
-    public int Version { get; set; } = 1;
+    public int Version { get; set; } = 2;
 
     public List<Route> Routes { get; set; } = new();
 
-    /// <summary>Device name → nickname shown in the UI (e.g. "USB MIDI Interface (2)" → "Stage piano").</summary>
+    /// <summary>
+    /// Board key ("in:Device" / "out:Device") → nickname shown in the UI.
+    /// Inputs and outputs are named separately: Windows may number the input and output ports of
+    /// identically named devices in different orders, so "X (2)" in and "X (2)" out can be different keyboards.
+    /// </summary>
     public Dictionary<string, string> Aliases { get; set; } = new();
 
     /// <summary>
@@ -47,6 +51,14 @@ public sealed class HubConfig
         var config = JsonSerializer.Deserialize<HubConfig>(json, JsonOptions) ?? new HubConfig();
         config.Routes ??= new();
         config.Aliases ??= new();
+        if (config.Version < 2)
+        {
+            // Version 1 nicknames applied to an input and an output at once, which could put one
+            // device's name on another device's port. Drop them rather than keep wrong labels.
+            foreach (var key in config.Aliases.Keys.Where(k => !BoardKeys.IsKey(k)).ToList())
+                config.Aliases.Remove(key);
+            config.Version = 2;
+        }
         config.Board ??= new();
         foreach (var r in config.Routes) r.Normalize();
         return config;
@@ -67,13 +79,19 @@ public sealed class HubConfig
         File.Move(temp, path, overwrite: true);
     }
 
-    public string DisplayName(string device) =>
-        Aliases.TryGetValue(device, out var alias) && !string.IsNullOrWhiteSpace(alias)
-            ? $"{alias}  [{device}]"
-            : device;
+    /// <summary>Nickname for a board key, or null if it has none.</summary>
+    public string? AliasOf(string key) =>
+        Aliases.TryGetValue(key, out var alias) && !string.IsNullOrWhiteSpace(alias) ? alias : null;
 
-    public string ShortName(string device) =>
-        Aliases.TryGetValue(device, out var alias) && !string.IsNullOrWhiteSpace(alias) ? alias : device;
+    /// <summary>Nickname if set, otherwise the Windows port name.</summary>
+    public string NameOf(string key) => AliasOf(key) ?? BoardKeys.Device(key);
+
+    public string InputName(string device) => NameOf(BoardKeys.Input(device));
+    public string OutputName(string device) => NameOf(BoardKeys.Output(device));
+
+    /// <summary>"Nickname  [Windows name]", or just the Windows name.</summary>
+    public string DisplayNameOf(string key) =>
+        AliasOf(key) is { } alias ? $"{alias}  [{BoardKeys.Device(key)}]" : BoardKeys.Device(key);
 }
 
 public sealed class BoardPosition
@@ -87,6 +105,7 @@ public static class BoardKeys
     public static string Input(string device) => "in:" + device;
     public static string Output(string device) => "out:" + device;
     public static bool IsInput(string key) => key.StartsWith("in:", StringComparison.Ordinal);
+    public static bool IsKey(string key) => IsInput(key) || key.StartsWith("out:", StringComparison.Ordinal);
     public static string Device(string key) => key[(key.IndexOf(':') + 1)..];
 }
 

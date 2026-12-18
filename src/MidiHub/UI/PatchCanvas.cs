@@ -375,14 +375,17 @@ public sealed class PatchCanvas : Control
             using var border = new Pen(selected ? SelectColor : Color.FromArgb(70, 74, 86), (selected ? 2.2f : 1f) * s);
             g.DrawPath(border, path);
 
-            var title = _engine.Config.ShortName(n.Device);
+            var title = _engine.Config.NameOf(n.Key);
             var titleRect = Rectangle.Round(new RectangleF(rect.X + 10 * s, rect.Y, rect.Width - 20 * s, HeaderH * s));
             using var bold = new Font(Font, FontStyle.Bold);
             TextRenderer.DrawText(g, title, bold, titleRect, Color.White,
                 TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix |
                 (n.IsInput ? TextFormatFlags.Left : TextFormatFlags.Right));
 
-            string role = n.IsInput ? "Input ▸ plays into the hub" : "Output ◂ receives from the hub";
+            // With a nickname, show the real Windows port too, so it is always clear which port this is.
+            string role = _engine.Config.AliasOf(n.Key) != null
+                ? (n.IsInput ? "IN ▸ " : "OUT ◂ ") + n.Device
+                : n.IsInput ? "Input ▸ plays into the hub" : "Output ◂ receives from the hub";
             string state = status.State switch
             {
                 DeviceState.Offline => "not plugged in",
@@ -566,13 +569,14 @@ public sealed class PatchCanvas : Control
         else if (NodeAt(e.Location) is { } node)
         {
             Cursor = Cursors.SizeAll;
-            tip = node.Device;
+            tip = (node.IsInput ? "Input port: " : "Output port: ") + node.Device +
+                  (node.IsInput ? "\nFlashes green when this port receives MIDI." : "\nRight-click → Send test note to hear where it goes.");
         }
         else if (WireAt(e.Location) is { } wire)
         {
             Cursor = Cursors.Hand;
             var r = wire.Route;
-            tip = $"{_engine.Config.ShortName(r.Input)} → {_engine.Config.ShortName(r.Output)}\n" +
+            tip = $"{_engine.Config.InputName(r.Input)} → {_engine.Config.OutputName(r.Output)}\n" +
                   (r.Name.Length > 0 ? r.Name + ": " : "") + r.Describe() + (r.Enabled ? "" : "\n(switched off)") +
                   "\nDouble-click to edit · Delete to remove · right-click for more";
         }
@@ -619,7 +623,7 @@ public sealed class PatchCanvas : Control
         base.OnMouseDoubleClick(e);
         if (e.Button != MouseButtons.Left) return;
         if (PortAt(e.Location) != null) return;
-        if (NodeAt(e.Location) is { } node) RenameRequested?.Invoke(node.Device);
+        if (NodeAt(e.Location) is { } node) RenameRequested?.Invoke(node.Key);
         else if (WireAt(e.Location) is { } wire) EditRouteRequested?.Invoke(wire.Route);
     }
 
@@ -695,7 +699,7 @@ public sealed class PatchCanvas : Control
         var routes = _engine.Config.Routes.Where(r => node.IsInput ? r.Input == node.Device : r.Output == node.Device).ToList();
         if (routes.Count > 0 &&
             MessageBox.Show(FindForm(),
-                $"Take \"{_engine.Config.ShortName(node.Device)}\" off the board?\nIts {routes.Count} connection(s) will be removed too.",
+                $"Take \"{_engine.Config.NameOf(node.Key)}\" off the board?\nIts {routes.Count} connection(s) will be removed too.",
                 "Remove from board", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK)
             return;
 
@@ -710,7 +714,7 @@ public sealed class PatchCanvas : Control
     private void ShowWireMenu(Route route, Point at)
     {
         var menu = new ContextMenuStrip();
-        menu.Items.Add(new ToolStripLabel($"{_engine.Config.ShortName(route.Input)} → {_engine.Config.ShortName(route.Output)}")
+        menu.Items.Add(new ToolStripLabel($"{_engine.Config.InputName(route.Input)} → {_engine.Config.OutputName(route.Output)}")
         {
             Font = new Font(Font, FontStyle.Bold),
         });
@@ -733,7 +737,7 @@ public sealed class PatchCanvas : Control
         var menu = new ContextMenuStrip();
         menu.Items.Add(new ToolStripLabel(node.Device) { Font = new Font(Font, FontStyle.Bold) });
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("Rename (nickname)…", null, (_, _) => RenameRequested?.Invoke(node.Device));
+        menu.Items.Add("Rename (nickname)…", null, (_, _) => RenameRequested?.Invoke(node.Key));
         if (!node.IsInput)
         {
             menu.Items.Add("Send test note (middle C, channel 1)", null, (_, _) => TestNoteRequested?.Invoke(node.Device, 1));
@@ -753,7 +757,7 @@ public sealed class PatchCanvas : Control
             foreach (var other in others)
             {
                 var o = other;
-                connect.DropDownItems.Add(_engine.Config.ShortName(o.Device), null, (_, _) =>
+                connect.DropDownItems.Add(_engine.Config.NameOf(o.Key), null, (_, _) =>
                 {
                     if (node.IsInput) Connect(node.Device, o.Device);
                     else Connect(o.Device, node.Device);

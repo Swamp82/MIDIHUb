@@ -282,7 +282,7 @@ public class MiscTests
     {
         var config = new HubConfig();
         config.Routes.Add(new Route { Input = "A", Output = "B", Transpose = 99, LowNote = 80, HighNote = 20, Pass = MessageFilter.Notes | MessageFilter.SysEx });
-        config.Aliases["USB MIDI Interface (2)"] = "Stage piano";
+        config.Aliases[BoardKeys.Input("USB MIDI Interface (2)")] = "Stage piano";
 
         var loaded = HubConfig.FromJson(config.ToJson());
         var r = Assert.Single(loaded.Routes);
@@ -290,7 +290,18 @@ public class MiscTests
         Assert.Equal(20, r.LowNote);
         Assert.Equal(80, r.HighNote);
         Assert.Equal(MessageFilter.Notes | MessageFilter.SysEx, r.Pass);
-        Assert.Equal("Stage piano", loaded.ShortName("USB MIDI Interface (2)"));
+        Assert.Equal("Stage piano", loaded.InputName("USB MIDI Interface (2)"));
+        // The output with the same Windows name is a separate port and keeps its own name.
+        Assert.Equal("USB MIDI Interface (2)", loaded.OutputName("USB MIDI Interface (2)"));
+    }
+
+    [Fact]
+    public void OldSharedNicknamesAreDropped()
+    {
+        var loaded = HubConfig.FromJson("""{ "version": 1, "aliases": { "USB MIDI": "Casio", "in:Other": "Keys" } }""");
+        Assert.Equal("USB MIDI", loaded.InputName("USB MIDI"));
+        Assert.Equal("USB MIDI", loaded.OutputName("USB MIDI"));
+        Assert.Equal("Keys", loaded.InputName("Other"));
     }
 
     [Fact]

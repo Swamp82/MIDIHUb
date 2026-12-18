@@ -189,7 +189,8 @@ public sealed class RouteEditorForm : Form
         {
             var status = box == _input ? _engine.InputStatus(n) : _engine.OutputStatus(n);
             var suffix = status.State == DeviceState.Offline ? "  (not connected)" : "";
-            box.Items.Add(new DeviceItem(n, _engine.Config.DisplayName(n) + suffix));
+            var key = box == _input ? BoardKeys.Input(n) : BoardKeys.Output(n);
+            box.Items.Add(new DeviceItem(n, _engine.Config.DisplayNameOf(key) + suffix));
         }
         int index = names.IndexOf(selected);
         if (index >= 0) box.SelectedIndex = index;
