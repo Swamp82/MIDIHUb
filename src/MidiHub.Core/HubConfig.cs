@@ -68,6 +68,9 @@ public sealed class HubConfig
     /// <summary>BOSS RC-5 module settings.</summary>
     public Rc5Settings Rc5 { get; set; } = new();
 
+    /// <summary>Live scenes: saved setups to switch between with one click, a footswitch or a program change.</summary>
+    public SceneSettings Scenes { get; set; } = new();
+
     /// <summary>Which modules are switched on, by <see cref="ModuleInfo.Id"/>. Missing = the module's default.</summary>
     public Dictionary<string, bool> Modules { get; set; } = new();
 
@@ -119,6 +122,8 @@ public sealed class HubConfig
         config.Flow8SyncSkip ??= new();
         config.Rc5 ??= new();
         config.Rc5.Normalize();
+        config.Scenes ??= new();
+        config.Scenes.Normalize();
         config.Flow8SyncSeconds = Math.Clamp(config.Flow8SyncSeconds, 0, 600);
         config.ModuleWindows ??= new();
         foreach (var key in config.ModuleWindows.Where(kv => kv.Value == null).Select(kv => kv.Key).ToList())

@@ -105,6 +105,22 @@ On the RC-5 first: SETUP → CONTROL → CC#80 FUNC = TRK PLY/STP, CC#81 = TRK S
 - [ ] Right-click a pad → learn → press a key on the SMK or a footswitch: that key now presses the pad.
 - [ ] Untick *Send MIDI clock* and switch the module off in Settings: the RC-5 stops following, and its port is released.
 
+## 8. Live scenes
+
+- [ ] Settings → switch on **Live scenes**. The Scenes page appears.
+- [ ] On the board, wire Casio → SMK-37. On Scenes, **＋ Save current setup as a scene**, call it "A".
+- [ ] On the board, remove that wire and wire Casio → FM-1. Save as "B".
+- [ ] Click "A": the board shows Casio → SMK-37 and the Casio plays the SMK. Click "B": it plays the FM-1.
+- [ ] Hold a chord on the Casio and switch from A to B: the SMK notes stop (no stuck notes).
+- [ ] Make a scene "C" with **both** wires. Hold a note, switch between B and C: the FM-1 note keeps sounding (that wire is in both).
+- [ ] Keys **1**, **2**, **3** and **← →** call up scenes when the Scenes page is focused.
+- [ ] Change a wire after calling "A": "wires changed since it was saved" appears; **Update scene** makes it go away.
+- [ ] Right-click "A" → FLOW 8 snapshot 1, "B" → snapshot 2: switching scenes loads them on the mixer.
+- [ ] Right-click "A" → RC-5 memory 1, "B" → memory 2: switching scenes changes the RC-5 memory.
+- [ ] Right-click "B" → learn → press a key on the SMK: that key calls up "B".
+- [ ] **Footswitch…** → *Next scene: learn* → press a pedal or pad: it steps through the scenes, wrapping round.
+- [ ] Close and reopen Music Hub: the scenes, their triggers and which one is live are remembered.
+
 ## What to send back
 
 - [ ] Screenshots of anything wrong

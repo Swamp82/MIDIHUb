@@ -170,6 +170,20 @@ internal sealed partial class Flow8Panel : UserControl, IModulePage
         _status.ForeColor = error ? Theme.Error : Theme.SubText;
     }
 
+    /// <summary>Loads a mixer snapshot (also used by scenes). Returns null if sent, otherwise what went wrong.</summary>
+    public string? LoadSnapshot(int number)
+    {
+        if (_output == null)
+        {
+            Send(Flow8.Snapshot(number)); // shows why in the panel's status line
+            return "snapshots need the FLOW 8's USB cable";
+        }
+        var error = _engine.Send(_output, Flow8.Snapshot(number));
+        if (error != null) SetStatus($"Could not send: {error}", error: true);
+        else SetStatus($"Loaded snapshot {number}. The panel no longer matches the mixer until you move its controls.", error: false);
+        return error;
+    }
+
     private void Send(params int[] messages)
     {
         if (_output == null)

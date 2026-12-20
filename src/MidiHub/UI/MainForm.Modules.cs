@@ -19,6 +19,7 @@ public sealed partial class MainForm
     private string? _poppedOutShown;
     private Flow8Panel _flow8Panel = null!;
     private Rc5Panel _rc5Panel = null!;
+    private ScenesPanel _scenesPanel = null!;
     private readonly Dictionary<string, IModulePage> _modulePages = new();
     private bool _rc5HintShown;
     private ToolStripMenuItem _routesMenu = null!;
@@ -34,6 +35,9 @@ public sealed partial class MainForm
         _pages[HubModules.Rc5] = _rc5Panel;
         _modulePages[HubModules.Flow8] = _flow8Panel;
         _modulePages[HubModules.Rc5] = _rc5Panel;
+        _scenesPanel = new ScenesPanel(_engine, ApplyAndRefresh, LoadFlow8Snapshot, SelectRc5Memory);
+        _pages[HubModules.Scenes] = _scenesPanel;
+        _modulePages[HubModules.Scenes] = _scenesPanel;
         foreach (var page in _pages.Values)
         {
             page.Dock = DockStyle.Fill;
@@ -288,6 +292,23 @@ public sealed partial class MainForm
         if (_flow8HintShown || _engine.Config.IsModuleOn(HubModules.Flow8) || !_flow8Panel.Flow8Connected) return;
         _flow8HintShown = true;
         SetStatus("A Behringer FLOW 8 is connected: switch on the FLOW 8 module in Settings to control it from here.");
+    }
+
+    /// <summary>For scenes: load a FLOW 8 snapshot through its page, or straight to its last port if that module is off.</summary>
+    private string? LoadFlow8Snapshot(int number)
+    {
+        if (_engine.Config.IsModuleOn(HubModules.Flow8)) return _flow8Panel.LoadSnapshot(number);
+        var output = _engine.Config.Flow8Output ?? _engine.AvailableOutputs.Select(d => d.Name).FirstOrDefault(Flow8.IsFlow8);
+        return output == null ? "no FLOW 8 found" : _engine.Send(output, Flow8.Snapshot(number));
+    }
+
+    /// <summary>For scenes: select an RC-5 memory through its page, or straight to its port if that module is off.</summary>
+    private string? SelectRc5Memory(int memory)
+    {
+        if (_engine.Config.IsModuleOn(HubModules.Rc5)) return _rc5Panel.SelectMemory(memory);
+        var rc5 = _engine.Config.Rc5;
+        var output = rc5.Output ?? _engine.AvailableOutputs.Select(d => d.Name).FirstOrDefault(Rc5.IsRc5);
+        return output == null ? "no RC-5 found" : _engine.Send(output, Rc5.Memory(rc5.Channel, memory, rc5.FirstProgram));
     }
 
     /// <summary>Same for a BOSS RC-5.</summary>

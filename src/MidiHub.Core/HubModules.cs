@@ -10,11 +10,14 @@ public static class HubModules
     public const string Midi = "midi";
     public const string Flow8 = "flow8";
     public const string Rc5 = "rc5";
+    public const string Scenes = "scenes";
 
     public static readonly IReadOnlyList<ModuleInfo> All = new[]
     {
         new ModuleInfo(Midi, "MIDI routing",
             "Connect keyboards, synths and USB-MIDI adapters on a patch board: routing, splits, transpose, monitor.", true),
+        new ModuleInfo(Scenes, "Live scenes",
+            "Save whole setups (wires, FLOW 8 snapshot, RC-5 memory) and switch with one click, a footswitch or a program change, with no stuck notes.", false),
         new ModuleInfo(Flow8, "Behringer FLOW 8",
             "Control a FLOW 8 mixer by USB (or Bluetooth): faders, EQ, sends, effects and snapshots, following the mixer.", false),
         new ModuleInfo(Rc5, "BOSS RC-5 Loop Station",

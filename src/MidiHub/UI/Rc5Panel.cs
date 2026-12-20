@@ -374,15 +374,16 @@ internal sealed class Rc5Panel : UserControl, IModulePage
 
     // ---- sending -----------------------------------------------------------------------------
 
-    private void Send(int message, string what)
+    private string? Send(int message, string what)
     {
         if (_output == null)
         {
             SetStatus("Not sent: pick the RC-5's MIDI port first.", error: true);
-            return;
+            return "the RC-5's MIDI port isn't chosen";
         }
         var error = _engine.Send(_output, message);
         SetStatus(error == null ? $"Sent: {what}" : $"Could not send: {error}", error != null);
+        return error;
     }
 
     private void SendRealtime(int status, string what) => Send(status, what);
@@ -397,13 +398,14 @@ internal sealed class Rc5Panel : UserControl, IModulePage
         Send(Rc5.Press(Settings.Channel, pad.Cc, down), down ? $"{(pad.Function == "" ? "CC " + pad.Cc : pad.Function)}" : $"CC {pad.Cc} released");
     }
 
-    private void SelectMemory(int memory)
+    /// <summary>Selects an RC-5 memory (also used by scenes). Returns null if sent, otherwise what went wrong.</summary>
+    public string? SelectMemory(int memory)
     {
         memory = Math.Clamp(memory, 1, Rc5.Memories);
         Settings.Memory = memory;
         _memory.Text = memory.ToString("00");
         _save();
-        Send(Rc5.Memory(Settings.Channel, memory, Settings.FirstProgram), $"memory {memory}");
+        return Send(Rc5.Memory(Settings.Channel, memory, Settings.FirstProgram), $"memory {memory}");
     }
 
     private void Tap()

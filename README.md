@@ -6,6 +6,7 @@ A modular Windows app for your music gear. Switch modules on in **Options → Se
 |---|---|
 | **MIDI routing** (on by default) | Connect several USB-MIDI keyboards (or any MIDI gear through USB-MIDI adapter cables) and route, merge and split MIDI between them on a drag-and-drop **patch board**. |
 | **Behringer FLOW 8** | Control a FLOW 8 mixer over USB from the PC (see below). |
+| **Live scenes** | Save whole setups (wires, FLOW 8 snapshot, RC-5 memory) and switch with one click, a footswitch or a program change (see below). |
 | **BOSS RC-5 Loop Station** | Big buttons for the looper, memory select, start/stop and a MIDI clock with tap tempo (see below). |
 
 Each module has a button in the sidebar. The **⧉** button next to it opens the module in its own window, so with two
@@ -93,6 +94,19 @@ must show that value; a control that doesn't match twice is no longer updated fr
 (`flow8SyncSkip` in `config.json`). A FLOW 8 firmware update could change the protocol.
 
 Testing on real hardware: see the checklist in [`docs/TESTING.md`](docs/TESTING.md).
+
+## Live scenes
+
+Switch on **Live scenes** in Settings.
+
+1. Connect the wires for your first song on the MIDI routing board, then on the Scenes page click **＋ Save current setup as a scene**.
+2. Change the wires for the next song and save it too.
+3. Click a scene (or press **1–9**, **← →**) to call it up.
+
+- **No stuck notes:** wires that are the same in both scenes keep playing (a held note or pad carries on); every other wire releases its notes first.
+- **FLOW 8 and RC-5:** right-click a scene to add a FLOW 8 snapshot (1–15) and/or an RC-5 memory (1–99) that load with it. These work even if those modules are switched off, as long as the device is connected.
+- **Hands-free:** right-click a scene → *learn* and press a key, pad, footswitch, or send a program change from a keyboard. **Footswitch…** learns controls for *next* and *previous* scene.
+- If you change the wires after calling a scene up, the page says so; **Update scene** saves the change into it.
 
 ## BOSS RC-5 Loop Station
 
