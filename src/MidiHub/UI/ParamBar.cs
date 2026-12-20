@@ -30,6 +30,20 @@ internal sealed class ParamBar : Control
 
     public bool Vertical { get; set; }
 
+    /// <summary>Shows the value but can't be changed (e.g. a FLOW 8 control that can't be sent over Bluetooth).</summary>
+    public bool ReadOnly
+    {
+        get => _readOnly;
+        set
+        {
+            _readOnly = value;
+            Cursor = value ? Cursors.Default : Cursors.Hand;
+            Invalidate();
+        }
+    }
+
+    private bool _readOnly;
+
     /// <summary>False until the value was set by the user or restored from settings.</summary>
     public bool Known { get; private set; }
 
@@ -76,7 +90,7 @@ internal sealed class ParamBar : Control
     protected override void OnMouseDown(MouseEventArgs e)
     {
         base.OnMouseDown(e);
-        if (!Enabled || e.Button != MouseButtons.Left) return;
+        if (!Enabled || _readOnly || e.Button != MouseButtons.Left) return;
         Focus();
         _dragging = true;
         Change(ValueAt(e.Location));
@@ -97,13 +111,13 @@ internal sealed class ParamBar : Control
     protected override void OnMouseDoubleClick(MouseEventArgs e)
     {
         base.OnMouseDoubleClick(e);
-        if (Enabled && e.Button == MouseButtons.Left) Change(Default);
+        if (Enabled && !_readOnly && e.Button == MouseButtons.Left) Change(Default);
     }
 
     protected override void OnMouseWheel(MouseEventArgs e)
     {
         base.OnMouseWheel(e);
-        if (!Enabled) return;
+        if (!Enabled || _readOnly) return;
         int step = (ModifierKeys & Keys.Shift) != 0 ? 5 : 1;
         Change(_value + Math.Sign(e.Delta) * step);
         if (e is HandledMouseEventArgs h) h.Handled = true; // don't also scroll the page
@@ -115,7 +129,7 @@ internal sealed class ParamBar : Control
     protected override void OnKeyDown(KeyEventArgs e)
     {
         base.OnKeyDown(e);
-        if (!Enabled) return;
+        if (!Enabled || _readOnly) return;
         int step = e.Shift ? 5 : 1;
         switch (e.KeyCode)
         {
@@ -146,7 +160,8 @@ internal sealed class ParamBar : Control
         {
             float from = Bipolar ? Fraction(Default) : 0f;
             float to = Fraction(_value);
-            var color = Known ? BarColor : Theme.Mix(BarColor, Theme.Surface2, 0.72f);
+            var color = !Known ? Theme.Mix(BarColor, Theme.Surface2, 0.72f)
+                : _readOnly ? Theme.Mix(BarColor, Theme.Surface2, 0.45f) : BarColor;
             using var fill = new SolidBrush(color);
             if (Vertical)
             {

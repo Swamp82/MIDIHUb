@@ -18,6 +18,18 @@ internal sealed partial class Flow8Panel
     /// <summary>How to put a value from the mixer on each control, by settings key.</summary>
     private readonly Dictionary<string, Action<int>> _setters = new();
 
+    /// <summary>The control for each settings key (to make it read-only when it can't be sent).</summary>
+    private readonly Dictionary<string, Control> _controls = new();
+
+    /// <summary>Bluetooth only: the fader byte last sent per control, and the learned byte ↔ value scale.</summary>
+    private readonly Dictionary<string, byte> _sentBytes = new();
+    private readonly Dictionary<string, Flow8LevelMap> _levelMaps = new();
+    private readonly Dictionary<string, bool> _corrected = new();
+
+    private readonly Flow8BluetoothDump _assembler = new();
+    private readonly object _assemblerLock = new();
+    private bool _bluetoothOnlyShown;
+
     /// <summary>Values sent from the panel that the next settings copy should show back.</summary>
     private readonly Dictionary<string, (int Value, DateTime When)> _awaitingReadBack = new();
     private readonly Dictionary<string, int> _mismatches = new();
@@ -59,8 +71,14 @@ internal sealed partial class Flow8Panel
         _syncTimer.Tick += (_, _) => SyncTick(manual: false);
         _bluetooth.Lost += () =>
         {
-            if (IsHandleCreated) BeginInvoke(() => SetSyncStatus("Bluetooth connection lost; reconnecting…", error: true));
+            if (!IsHandleCreated) return;
+            BeginInvoke(() =>
+            {
+                SetSyncStatus("Bluetooth connection lost; reconnecting…", error: true);
+                SelectOutput(_output);
+            });
         };
+        _bluetooth.Notified += OnNotification;
         return bar;
     }
 
@@ -105,16 +123,12 @@ internal sealed partial class Flow8Panel
         _bluetooth.Close();
         _lastRead = null;
         _requestsWithoutAnswer = 0;
+        if (_active) SelectOutput(_output);
     }
 
     private async void SyncTick(bool manual)
     {
         if (!_active || _connecting) return;
-        if (_input == null)
-        {
-            SetSyncStatus("Connect the FLOW 8 by USB too: its settings arrive over the USB cable.", error: true);
-            return;
-        }
 
         try
         {
@@ -127,11 +141,24 @@ internal sealed partial class Flow8Panel
                 _lastRead = null;
                 _requestsWithoutAnswer = 0;
                 SetSyncStatus($"Connected to {_bluetooth.Name ?? "FLOW 8"} over Bluetooth.", error: false);
+                SelectOutput(_output); // refresh the USB/Bluetooth status line and which controls can be sent
+                if (_input == null && !_bluetooth.Listening)
+                {
+                    SetSyncStatus("Connected, but this PC's Bluetooth won't pass on the mixer's messages, so without USB the "
+                                  + "panel can't follow it. Faders 1–6 can still be moved.", error: true);
+                }
             }
 
+            lock (_assemblerLock) _assembler.Clear();
             await _bluetooth.RequestSettingsAsync();
             if (++_requestsWithoutAnswer >= 4)
-                SetSyncStatus("Asked over Bluetooth, but no settings arrived on USB. Is this the same FLOW 8 on both?", error: true);
+            {
+                var log = WriteBluetoothLog();
+                SetSyncStatus(_input != null
+                    ? "Asked over Bluetooth, but no settings arrived on USB. Is this the same FLOW 8 on both?"
+                    : $"Asked over Bluetooth, but couldn't read the mixer's answer. Please send this file so it can be fixed: {log}",
+                    error: true);
+            }
         }
         catch (OperationCanceledException)
         {
@@ -145,6 +172,88 @@ internal sealed partial class Flow8Panel
         finally
         {
             _connecting = false;
+        }
+    }
+
+    /// <summary>Bluetooth thread: collect the pieces of a settings copy; hand a complete one to the UI thread.</summary>
+    private void OnNotification(byte[] packet)
+    {
+        byte[]? dump;
+        lock (_assemblerLock)
+        {
+            _lastPackets.Add(packet);
+            if (_lastPackets.Count > 400) _lastPackets.RemoveAt(0);
+            dump = _assembler.Add(packet);
+        }
+        if (dump == null || !IsHandleCreated) return;
+        try { BeginInvoke(() => ApplySettings(dump)); } catch (InvalidOperationException) { }
+    }
+
+    private readonly List<byte[]> _lastPackets = new();
+
+    /// <summary>Saves the last Bluetooth packets from the mixer so an unreadable answer can be looked at.</summary>
+    private string WriteBluetoothLog()
+    {
+        var path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Music Hub", "flow8-bluetooth.log");
+        try
+        {
+            List<byte[]> packets;
+            lock (_assemblerLock) packets = _lastPackets.ToList();
+            var lines = new List<string>
+            {
+                $"Music Hub {Application.ProductVersion} · FLOW 8 Bluetooth log · {DateTime.Now:yyyy-MM-dd HH:mm:ss}",
+                $"Notifications on: {_bluetooth.Listening} · USB input: {_input ?? "none"} · packets: {packets.Count}",
+            };
+            lines.AddRange(packets.Select(p => Convert.ToHexString(p)));
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllLines(path, lines);
+        }
+        catch
+        {
+            // The status line still explains what went wrong.
+        }
+        return path;
+    }
+
+    /// <summary>
+    /// Sends a control's value: over USB when connected, otherwise over Bluetooth if its command is known.
+    /// </summary>
+    private void SendControl(string key, int value, int usbMessage)
+    {
+        if (_output != null || !_bluetooth.Connected || Flow8BluetoothDump.CommandFor(key) is not { } command)
+        {
+            Send(usbMessage);
+            return;
+        }
+        if (!_levelMaps.TryGetValue(key, out var map)) _levelMaps[key] = map = new Flow8LevelMap();
+        byte b = map.ToByte(value);
+        _sentBytes[key] = b;
+        _corrected[key] = false;
+        _bluetooth.QueueParameter(command.Strip, command.Parameter, b);
+    }
+
+    /// <summary>Bluetooth only: controls without a known Bluetooth command show the mixer's value but can't be changed.</summary>
+    private void UpdateTransport()
+    {
+        bool bluetoothOnly = _output == null && _bluetooth.Connected;
+        if (bluetoothOnly == _bluetoothOnlyShown) return;
+        _bluetoothOnlyShown = bluetoothOnly;
+        foreach (var (key, control) in _controls)
+        {
+            bool locked = bluetoothOnly && Flow8BluetoothDump.CommandFor(key) == null;
+            switch (control)
+            {
+                case ParamBar bar:
+                    bar.ReadOnly = locked;
+                    break;
+                case CheckBox box:
+                    box.AutoCheck = !locked;
+                    box.Cursor = locked ? Cursors.Default : Cursors.Hand;
+                    break;
+                default:
+                    control.Enabled = !locked;
+                    break;
+            }
         }
     }
 
@@ -208,6 +317,24 @@ internal sealed partial class Flow8Panel
                 _awaitingReadBack.Remove(key);
                 continue;
             }
+            if (_sentBytes.TryGetValue(key, out var sentByte))
+            {
+                // Sent over Bluetooth: learn the fader scale; correct once if it landed off target.
+                _sentBytes.Remove(key);
+                var map = _levelMaps[key];
+                map.Learn(sentByte, back);
+                _awaitingReadBack.Remove(key);
+                if (!Flow8Dump.Matches(sent, back) && !_corrected.GetValueOrDefault(key)
+                    && Flow8BluetoothDump.CommandFor(key) is { } command && _bluetooth.Connected)
+                {
+                    _corrected[key] = true;
+                    byte better = map.ToByte(sent);
+                    _sentBytes[key] = better;
+                    _awaitingReadBack[key] = (sent, now);
+                    _bluetooth.QueueParameter(command.Strip, command.Parameter, better);
+                }
+                continue;
+            }
             if (Flow8Dump.Matches(sent, back))
             {
                 _awaitingReadBack.Remove(key);
@@ -233,7 +360,7 @@ internal sealed partial class Flow8Panel
     {
         var now = DateTime.Now;
         _lastTouched[key] = now;
-        if (_engine.Config.Flow8SyncSeconds > 0 && !_engine.Config.Flow8SyncSkip.Contains(key))
+        if ((_engine.Config.Flow8SyncSeconds > 0 && !_engine.Config.Flow8SyncSkip.Contains(key)) || _sentBytes.ContainsKey(key))
             _awaitingReadBack[key] = (value, now);
         if (_lastRead != null) _lastRead[key] = value; // so the old value in the next copy isn't taken as a mixer change
     }

@@ -152,8 +152,12 @@ internal sealed partial class Flow8Panel : UserControl
             }
         }
 
+        UpdateTransport();
         if (_output == null)
-            SetStatus("FLOW 8 not found: connect it by USB and switch it on.", error: true);
+            SetStatus(_bluetooth.Connected
+                ? "No USB: connected by Bluetooth only (faders 1–6 can be moved; the rest is shown, not sent)."
+                : "No USB connection to the FLOW 8. Connect it by USB, or turn on \"Follow the mixer\" to use Bluetooth.",
+                error: !_bluetooth.Connected);
         else if (_engine.OutputStatus(_output) is { State: DeviceState.Error } bad)
             SetStatus($"Can't use {_output}: {bad.Error}", error: true);
         else
@@ -170,7 +174,9 @@ internal sealed partial class Flow8Panel : UserControl
     {
         if (_output == null)
         {
-            SetStatus("Not sent: choose the FLOW 8's MIDI port first.", error: true);
+            SetStatus(_bluetooth.Connected
+                ? "Not sent: this needs the USB cable. Over Bluetooth only faders 1–6 can be moved so far."
+                : "Not sent: connect the FLOW 8 by USB (or turn on \"Follow the mixer\" for Bluetooth).", error: true);
             return;
         }
         var error = _engine.Send(_output, messages);
@@ -276,11 +282,15 @@ internal sealed partial class Flow8Panel : UserControl
         bar.Changed += b =>
         {
             _engine.Config.Flow8[key] = b.Value;
-            Send(Flow8.Cc(channel, cc, b.Value));
+            SendControl(key, b.Value, Flow8.Cc(channel, cc, b.Value));
             UserChanged(key, b.Value);
             _save();
         };
-        if (enabled) _setters[key] = v => bar.SetValue(v, known: true);
+        if (enabled)
+        {
+            _setters[key] = v => bar.SetValue(v, known: true);
+            _controls[key] = bar;
+        }
         parent.Controls.Add(bar);
         return bar;
     }
@@ -329,6 +339,7 @@ internal sealed partial class Flow8Panel : UserControl
                 box.Checked = v > 0;
                 Paint();
             };
+            _controls[key] = box;
         }
         parent.Controls.Add(box);
         return box;
@@ -471,6 +482,7 @@ internal sealed partial class Flow8Panel : UserControl
                 _save();
             };
             _setters[key] = v => { if (v is >= 1 and <= 16) preset.SelectedIndex = v; };
+            _controls[key] = preset;
             strip.Controls.Add(preset);
 
             Caption(strip, "Parameters", 10, 94, 240);

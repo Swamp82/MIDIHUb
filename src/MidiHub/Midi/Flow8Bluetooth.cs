@@ -6,8 +6,9 @@ using Windows.Storage.Streams;
 namespace MidiHub.Midi;
 
 /// <summary>
-/// The FLOW 8's Bluetooth (BLE) control link, used only to ask the mixer for a copy of its settings.
-/// The copy itself arrives on the mixer's USB MIDI port as SysEx (see <see cref="Core.Flow8Dump"/>).
+/// The FLOW 8's Bluetooth (BLE) control link: asks the mixer for a copy of its settings (it arrives on the USB
+/// MIDI port and as Bluetooth notifications, see <see cref="Core.Flow8BluetoothDump"/>) and sends the few
+/// control commands that are known.
 /// Protocol details come from the flow-8-midi project's research; Behringer does not publish them.
 /// </summary>
 internal sealed class Flow8Bluetooth : IDisposable
@@ -24,6 +25,9 @@ internal sealed class Flow8Bluetooth : IDisposable
     private BluetoothLEDevice? _device;
     private GattDeviceService? _service;
     private GattCharacteristic? _characteristic;
+    private readonly object _queueLock = new();
+    private readonly Dictionary<(byte, byte), byte> _pending = new();
+    private Task _sender = Task.CompletedTask;
 
     public bool Connected => _characteristic != null && _device?.ConnectionStatus == BluetoothConnectionStatus.Connected;
 
@@ -32,6 +36,12 @@ internal sealed class Flow8Bluetooth : IDisposable
 
     /// <summary>The link dropped (mixer switched off, out of range…). Raised on a background thread.</summary>
     public event Action? Lost;
+
+    /// <summary>A notification from the mixer (raw packet). Raised on a background thread.</summary>
+    public event Action<byte[]>? Notified;
+
+    /// <summary>True if the mixer's notifications could be switched on (needed to read settings without USB).</summary>
+    public bool Listening { get; private set; }
 
     /// <summary>Finds a FLOW 8 nearby, connects and signs in. Throws with a readable message if it can't.</summary>
     public async Task ConnectAsync(CancellationToken cancel)
@@ -56,15 +66,22 @@ internal sealed class Flow8Bluetooth : IDisposable
             throw new IOException("The FLOW 8's Bluetooth control channel was not found.");
         _characteristic = characteristics.Characteristics[0];
 
+        _characteristic.ValueChanged += (_, e) =>
+        {
+            var bytes = new byte[e.CharacteristicValue.Length];
+            using (var reader = DataReader.FromBuffer(e.CharacteristicValue)) reader.ReadBytes(bytes);
+            Notified?.Invoke(bytes);
+        };
         try
         {
-            // The mixer acknowledges commands with notifications; listening keeps some firmware happy.
-            await _characteristic.WriteClientCharacteristicConfigurationDescriptorAsync(
+            var status = await _characteristic.WriteClientCharacteristicConfigurationDescriptorAsync(
                 GattClientCharacteristicConfigurationDescriptorValue.Notify);
+            Listening = status == GattCommunicationStatus.Success;
         }
         catch
         {
-            // Not needed for asking for the settings copy.
+            // Some Windows Bluetooth drivers refuse this; settings then only arrive over USB.
+            Listening = false;
         }
 
         await WriteAsync(SignIn);
@@ -73,8 +90,47 @@ internal sealed class Flow8Bluetooth : IDisposable
         await Task.Delay(500, cancel);
     }
 
-    /// <summary>Asks the mixer to send a copy of all its settings to its USB MIDI port.</summary>
+    /// <summary>Asks the mixer to send a copy of all its settings (to USB MIDI and as Bluetooth notifications).</summary>
     public Task RequestSettingsAsync() => WriteAsync(SendSettings);
+
+    /// <summary>
+    /// Sets a mixer parameter. Calls in quick succession (a fader being dragged) are merged: only the latest value
+    /// per parameter is sent, one packet at a time.
+    /// </summary>
+    public void QueueParameter(byte strip, byte parameter, byte value)
+    {
+        lock (_queueLock)
+        {
+            _pending[(strip, parameter)] = value;
+            if (_sender.IsCompleted) _sender = Task.Run(SendPendingAsync);
+        }
+    }
+
+    private async Task SendPendingAsync()
+    {
+        while (true)
+        {
+            (byte Strip, byte Parameter) target;
+            byte value;
+            lock (_queueLock)
+            {
+                if (_pending.Count == 0) return;
+                var first = _pending.First();
+                target = first.Key;
+                value = first.Value;
+                _pending.Remove(first.Key);
+            }
+            try
+            {
+                await WriteAsync(Core.Flow8BluetoothDump.ParameterPacket(target.Strip, target.Parameter, value));
+            }
+            catch
+            {
+                lock (_queueLock) _pending.Clear();
+                return;
+            }
+        }
+    }
 
     private async Task WriteAsync(byte[] packet)
     {
@@ -125,6 +181,7 @@ internal sealed class Flow8Bluetooth : IDisposable
 
     public void Close()
     {
+        Listening = false;
         _characteristic = null;
         _service?.Dispose();
         _service = null;

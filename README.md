@@ -75,8 +75,15 @@ command is hidden for the FLOW 8, because it would set every fader to maximum.
 the mixer itself don't show in the panel. Choose *Follow the mixer: every 2 seconds* (or slower) at the top of the
 FLOW 8 page: Music Hub connects to the mixer over Bluetooth, asks it for a copy of all its settings, and the copy
 arrives over the USB cable. The panel then moves to match, about 1–2 seconds behind the mixer (the mixer has no way
-to announce a change as it happens). Needs Windows 10 1809 or newer with Bluetooth, and the FLOW 8 connected by
-**both** USB and Bluetooth; close the FLOW app on your phone, which can hold the Bluetooth link.
+to announce a change as it happens). Needs Windows 10 1809 or newer with Bluetooth; close the FLOW app on your
+phone, which can hold the Bluetooth link.
+
+**Bluetooth only (no USB cable).** With *Follow the mixer* on and no USB connection, the settings copy is read from
+the Bluetooth messages instead, and the panel still follows the mixer. Over Bluetooth only the **input faders 1–6**
+can be moved so far (the only command seen in the FLOW app's traffic); everything else is shown but locked until its
+command is known, so plug in USB for full control. Music Hub learns the Bluetooth fader scale from what the mixer
+reports back. If the mixer's Bluetooth answer can't be read, Music Hub writes `flow8-bluetooth.log` next to
+`config.json`; sending that file helps fix it.
 
 This uses an unofficial protocol: the Bluetooth commands and the layout of the settings copy were worked out by the
 [flow-8-midi](https://github.com/abelroes/flow-8-midi) project (Music Hub uses those facts, not its code). Some
