@@ -354,7 +354,7 @@ public sealed class MainForm : Form
         paletteGroup.Controls.Add(_devices);
         paletteGroup.Controls.Add(new Label
         {
-            Text = "Drag a device onto the board.\nRight-click: colour, icon, nickname.",
+            Text = "Drag a device onto the board (IN / OUT chips: one port).\nRight-click: colour, icon, nickname.",
             Dock = DockStyle.Bottom,
             AutoSize = false,
             Height = 46,
@@ -593,11 +593,12 @@ public sealed class MainForm : Form
 
     private void PopulatePalette() => _devices.Rebuild();
 
-    private void EditStyle(string device)
+    /// <param name="styleKey">Device name, or a board key for an ambiguously named port (see DeviceStyles.KeyFor).</param>
+    private void EditStyle(string styleKey)
     {
-        using var dlg = new DeviceStyleDialog(_engine.Config, device);
+        using var dlg = new DeviceStyleDialog(_engine.Config, styleKey);
         if (dlg.ShowDialog(this) != DialogResult.OK) return;
-        DeviceStyles.Set(_engine.Config, device, dlg.ChosenColor, dlg.ChosenIcon);
+        DeviceStyles.Set(_engine.Config, styleKey, dlg.ChosenColor, dlg.ChosenIcon);
         RefreshAll();
         MarkDirty();
     }

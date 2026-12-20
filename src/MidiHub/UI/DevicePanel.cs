@@ -6,8 +6,10 @@ namespace MidiHub.UI;
 
 /// <summary>
 /// The list of MIDI devices as cards: colour, icon, name, IN/OUT chips and a live status light.
-/// A device with both an input and an output port (most USB keyboards) is one card.
-/// Drag a card or a chip onto the board; click it to find its block; right-click for colour, icon and nickname.
+/// A device with both an input and an output port (most USB keyboards) is one card, unless Windows lists
+/// several devices under that name: then input and output may be different cables and get separate cards.
+/// Drag a card onto the board to place all its ports, or a chip to place one port; click to find or place;
+/// right-click for colour, icon and nickname. The scrollbar on the right can be dragged.
 /// </summary>
 internal sealed class DevicePanel : Control
 {
@@ -16,7 +18,10 @@ internal sealed class DevicePanel : Control
     private sealed class Card
     {
         public string Device = "";
+        public string StyleKey = "";
         public bool HasIn, HasOut, Online;
+        /// <summary>One port of an ambiguously named device, shown on its own.</summary>
+        public bool Split;
         public RectangleF Rect, InChip, OutChip;
     }
 
@@ -31,6 +36,8 @@ internal sealed class DevicePanel : Control
     private string _signature = "";
     private string? _lastTip;
     private int _offlineStart = -1;
+    private bool _thumbDrag;
+    private float _thumbGrab;
 
     public event Action<string>? RevealRequested;
     public event Action<string>? PlaceRequested;
@@ -42,7 +49,7 @@ internal sealed class DevicePanel : Control
     {
         _engine = engine;
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint |
-                 ControlStyles.ResizeRedraw, true);
+                 ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
         BackColor = Theme.Background;
     }
 
@@ -56,15 +63,12 @@ internal sealed class DevicePanel : Control
         var online = new List<string>();
         foreach (var d in _engine.AvailableInputs.Concat(_engine.AvailableOutputs))
             if (!online.Contains(d.Name)) online.Add(d.Name);
+        var allNames = _engine.AllDeviceNames();
         foreach (var name in online)
         {
-            _cards.Add(new Card
-            {
-                Device = name,
-                Online = true,
-                HasIn = _engine.AvailableInputs.Any(d => d.Name == name),
-                HasOut = _engine.AvailableOutputs.Any(d => d.Name == name),
-            });
+            AddCards(name, online: true,
+                _engine.AvailableInputs.Any(d => d.Name == name),
+                _engine.AvailableOutputs.Any(d => d.Name == name), allNames);
         }
 
         // Devices that are on the board or in a route but not plugged in right now.
@@ -75,14 +79,51 @@ internal sealed class DevicePanel : Control
         _offlineStart = _cards.Count;
         foreach (var name in known.Select(BoardKeys.Device).Distinct().Where(n => !online.Contains(n)).OrderBy(n => n))
         {
-            _cards.Add(new Card
-            {
-                Device = name,
-                HasIn = known.Contains(BoardKeys.Input(name)),
-                HasOut = known.Contains(BoardKeys.Output(name)),
-            });
+            AddCards(name, online: false,
+                known.Contains(BoardKeys.Input(name)), known.Contains(BoardKeys.Output(name)), allNames);
         }
         if (_offlineStart == _cards.Count) _offlineStart = -1;
+        Relayout();
+        ClampScroll();
+        Relayout();
+    }
+
+    private void AddCards(string name, bool online, bool hasIn, bool hasOut, List<string> allNames)
+    {
+        if (hasIn && hasOut && DeviceNaming.IsAmbiguous(name, allNames))
+        {
+            _cards.Add(new Card { Device = name, Online = online, HasIn = true, Split = true, StyleKey = BoardKeys.Input(name) });
+            _cards.Add(new Card { Device = name, Online = online, HasOut = true, Split = true, StyleKey = BoardKeys.Output(name) });
+            return;
+        }
+        var firstPort = hasIn ? BoardKeys.Input(name) : BoardKeys.Output(name);
+        _cards.Add(new Card
+        {
+            Device = name,
+            Online = online,
+            HasIn = hasIn,
+            HasOut = hasOut,
+            Split = DeviceNaming.IsAmbiguous(name, allNames),
+            StyleKey = DeviceStyles.KeyFor(firstPort, allNames),
+        });
+    }
+
+    private const float TrackW = 12;
+
+    /// <summary>The scrollbar thumb, or empty when everything fits.</summary>
+    private RectangleF ThumbRect()
+    {
+        if (_contentHeight <= Height || Height <= 0) return RectangleF.Empty;
+        float s = S;
+        float h = Math.Max(28 * s, Height * (float)Height / _contentHeight);
+        float y = _scroll / (_contentHeight - Height) * (Height - h);
+        return new RectangleF(Width - TrackW * s, y, TrackW * s, h);
+    }
+
+    private void ScrollTo(float value)
+    {
+        _scroll = value;
+        ClampScroll();
         Relayout();
     }
 
@@ -93,7 +134,7 @@ internal sealed class DevicePanel : Control
         {
             if (i == _offlineStart) y += 26 * s;
             var c = _cards[i];
-            c.Rect = new RectangleF(Pad * s, y, Width - 2 * Pad * s - 4 * s, CardH * s);
+            c.Rect = new RectangleF(Pad * s, y, Width - 2 * Pad * s - TrackW * s, CardH * s);
             float chipY = c.Rect.Y + 36 * s, chipH = 18 * s;
             float x = c.Rect.X + 60 * s;
             c.InChip = c.HasIn ? new RectangleF(x, chipY, 40 * s, chipH) : RectangleF.Empty;
@@ -117,9 +158,7 @@ internal sealed class DevicePanel : Control
     protected override void OnMouseWheel(MouseEventArgs e)
     {
         base.OnMouseWheel(e);
-        _scroll -= e.Delta / 120f * 60 * S;
-        ClampScroll();
-        Relayout();
+        ScrollTo(_scroll - e.Delta / 120f * 60 * S);
     }
 
     /// <summary>Called by the UI timer; repaints only when a light changes.</summary>
@@ -173,8 +212,8 @@ internal sealed class DevicePanel : Control
             }
             if (c.Rect.Bottom < 0 || c.Rect.Top > Height) continue;
 
-            var color = Theme.Parse(DeviceStyles.ColorOf(_engine.Config, c.Device));
-            var kind = DeviceStyles.KindOf(_engine.Config, c.Device);
+            var color = Theme.Parse(DeviceStyles.ColorOf(_engine.Config, c.StyleKey));
+            var kind = DeviceStyles.KindOf(_engine.Config, c.StyleKey);
             bool hover = ReferenceEquals(c, _hover);
 
             using (var path = DeviceIcons.RoundedRect(c.Rect, 10 * s))
@@ -191,7 +230,9 @@ internal sealed class DevicePanel : Control
             var badge = new RectangleF(c.Rect.X + 14 * s, c.Rect.Y + 12 * s, 38 * s, 38 * s);
             DeviceIcons.DrawBadge(g, kind, badge, color, dim: !c.Online);
 
-            string title = _engine.Config.AliasOf(BoardKeys.Input(c.Device)) ?? _engine.Config.AliasOf(BoardKeys.Output(c.Device)) ?? c.Device;
+            string title = c.Split
+                ? (c.HasIn ? _engine.Config.AliasOf(BoardKeys.Input(c.Device)) : _engine.Config.AliasOf(BoardKeys.Output(c.Device))) ?? c.Device
+                : _engine.Config.AliasOf(BoardKeys.Input(c.Device)) ?? _engine.Config.AliasOf(BoardKeys.Output(c.Device)) ?? c.Device;
             var titleRect = new Rectangle((int)(c.Rect.X + 60 * s), (int)(c.Rect.Y + 9 * s), (int)(c.Rect.Width - 84 * s), (int)(22 * s));
             TextRenderer.DrawText(g, title, bold, titleRect, c.Online ? Theme.Text : Theme.SubText,
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
@@ -225,12 +266,16 @@ internal sealed class DevicePanel : Control
             using (var lb = new SolidBrush(light)) g.FillEllipse(lb, lc.X - lr, lc.Y - lr, lr * 2, lr * 2);
         }
 
-        // slim scroll indicator
-        if (_contentHeight > Height)
+        // scrollbar: a draggable thumb in a faint track
+        var thumb = ThumbRect();
+        if (!thumb.IsEmpty)
         {
-            float h = Height * Height / _contentHeight, y = _scroll / _contentHeight * Height;
-            using var sb = new SolidBrush(Theme.Border);
-            g.FillRectangle(sb, Width - 4 * s, y, 3 * s, h);
+            using (var track = new SolidBrush(Theme.Surface))
+                g.FillRectangle(track, Width - TrackW * s, 0, TrackW * s, Height);
+            var bar = RectangleF.Inflate(thumb, -3 * s, -2 * s);
+            using var path = DeviceIcons.RoundedRect(bar, bar.Width / 2);
+            using var sb = new SolidBrush(_thumbDrag ? Theme.SubText : Theme.Border);
+            g.FillPath(sb, path);
         }
     }
 
@@ -262,23 +307,52 @@ internal sealed class DevicePanel : Control
 
     private Card? CardAt(Point p) => _cards.FirstOrDefault(c => c.Rect.Contains(p));
 
-    /// <summary>The board key under the mouse: a chip picks that port; the card body picks the input (or the only port).</summary>
-    private string? KeyAt(Card c, Point p)
+    /// <summary>
+    /// The board keys under the mouse, newline-separated: a chip picks that port; the card body picks
+    /// every port of the card that is not on the board yet (or all of them, if all are).
+    /// </summary>
+    private string? KeysAt(Card c, Point p)
     {
         if (c.HasIn && c.InChip.Contains(p)) return BoardKeys.Input(c.Device);
         if (c.HasOut && c.OutChip.Contains(p)) return BoardKeys.Output(c.Device);
-        return c.HasIn ? BoardKeys.Input(c.Device) : c.HasOut ? BoardKeys.Output(c.Device) : null;
+        var ports = new List<string>();
+        if (c.HasIn) ports.Add(BoardKeys.Input(c.Device));
+        if (c.HasOut) ports.Add(BoardKeys.Output(c.Device));
+        var missing = ports.Where(k => !OnBoard(k)).ToList();
+        var keys = missing.Count > 0 ? missing : ports;
+        return keys.Count > 0 ? string.Join("\n", keys) : null;
+    }
+
+    protected override void OnMouseEnter(EventArgs e)
+    {
+        base.OnMouseEnter(e);
+        // Take the mouse wheel even when Windows sends it to the focused control (not the one under the pointer).
+        if (FindForm() is { } form && form == Form.ActiveForm && form.ActiveControl is not TextBoxBase) Focus();
     }
 
     protected override void OnMouseDown(MouseEventArgs e)
     {
         base.OnMouseDown(e);
+        var thumb = ThumbRect();
+        if (e.Button == MouseButtons.Left && !thumb.IsEmpty && e.X >= Width - TrackW * S)
+        {
+            if (thumb.Contains(e.Location)) _thumbGrab = e.Y - thumb.Y;
+            else
+            {
+                // click in the track: jump so the thumb centres on the pointer
+                _thumbGrab = thumb.Height / 2;
+                ThumbDragTo(e.Y);
+            }
+            _thumbDrag = true;
+            Invalidate();
+            return;
+        }
         var c = CardAt(e.Location);
         if (c == null) return;
         if (e.Button == MouseButtons.Left)
         {
             _downAt = e.Location;
-            _dragKey = KeyAt(c, e.Location);
+            _dragKey = KeysAt(c, e.Location);
         }
         else if (e.Button == MouseButtons.Right)
         {
@@ -286,9 +360,23 @@ internal sealed class DevicePanel : Control
         }
     }
 
+    private void ThumbDragTo(int mouseY)
+    {
+        var thumb = ThumbRect();
+        if (thumb.IsEmpty) return;
+        float range = Height - thumb.Height;
+        if (range <= 0) return;
+        ScrollTo((mouseY - _thumbGrab) / range * (_contentHeight - Height));
+    }
+
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
+        if (_thumbDrag)
+        {
+            ThumbDragTo(e.Y);
+            return;
+        }
         if (_dragKey != null && e.Button == MouseButtons.Left &&
             (Math.Abs(e.X - _downAt.X) > SystemInformation.DragSize.Width || Math.Abs(e.Y - _downAt.Y) > SystemInformation.DragSize.Height))
         {
@@ -311,8 +399,10 @@ internal sealed class DevicePanel : Control
         {
             bool overChip = (c.HasIn && c.InChip.Contains(e.Location)) || (c.HasOut && c.OutChip.Contains(e.Location));
             tip = c.Device + (c.Online ? "" : "  (not plugged in)") + "\n" +
+                  (c.Split ? (c.HasIn ? "Input port only: " : "Output port only: ") +
+                             "Windows lists several devices with this name, so its IN and OUT may be different cables.\n" : "") +
                   (overChip ? "Drag this port onto the board, or click to find / place it."
-                            : "Drag onto the board · click to find its block · right-click for colour, icon and nickname");
+                            : "Drag onto the board (all its ports) · click to find or place · right-click for colour, icon and nickname");
         }
         if (tip != _lastTip)
         {
@@ -324,11 +414,18 @@ internal sealed class DevicePanel : Control
     protected override void OnMouseUp(MouseEventArgs e)
     {
         base.OnMouseUp(e);
+        if (_thumbDrag)
+        {
+            _thumbDrag = false;
+            Invalidate();
+            return;
+        }
         if (_dragKey == null || e.Button != MouseButtons.Left) return;
-        var key = _dragKey;
+        var keys = _dragKey.Split('\n');
         _dragKey = null;
-        if (OnBoard(key)) RevealRequested?.Invoke(key);
-        else PlaceRequested?.Invoke(key);
+        var missing = keys.Where(k => !OnBoard(k)).ToList();
+        if (missing.Count == 0) RevealRequested?.Invoke(keys[0]);
+        else foreach (var k in missing) PlaceRequested?.Invoke(k);
     }
 
     protected override void OnMouseLeave(EventArgs e)
@@ -343,7 +440,7 @@ internal sealed class DevicePanel : Control
         var menu = new ContextMenuStrip();
         menu.Items.Add(new ToolStripLabel(c.Device) { Font = new Font(Font, FontStyle.Bold) });
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("Colour && icon…", null, (_, _) => StyleRequested?.Invoke(c.Device));
+        menu.Items.Add("Colour && icon…", null, (_, _) => StyleRequested?.Invoke(c.StyleKey));
         if (c.HasIn) menu.Items.Add("Nickname for input (IN)…", null, (_, _) => RenameRequested?.Invoke(BoardKeys.Input(c.Device)));
         if (c.HasOut) menu.Items.Add("Nickname for output (OUT)…", null, (_, _) => RenameRequested?.Invoke(BoardKeys.Output(c.Device)));
         menu.Items.Add(new ToolStripSeparator());

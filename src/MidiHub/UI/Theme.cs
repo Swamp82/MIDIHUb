@@ -19,8 +19,11 @@ internal static class Theme
     public static readonly Color Error = Color.FromArgb(229, 72, 77);
     public static readonly Color Danger = Color.FromArgb(200, 45, 50);
 
-    public static Color Parse(string hex) =>
-        Color.FromArgb(Convert.ToInt32(hex.Substring(1, 2), 16), Convert.ToInt32(hex.Substring(3, 2), 16), Convert.ToInt32(hex.Substring(5, 2), 16));
+    /// <summary>"#RRGGBB" → colour; anything else gives neutral grey instead of throwing (e.g. a hand-edited config).</summary>
+    public static Color Parse(string? hex) =>
+        Core.DeviceStyles.IsHexColor(hex)
+            ? Color.FromArgb(Convert.ToInt32(hex!.Substring(1, 2), 16), Convert.ToInt32(hex.Substring(3, 2), 16), Convert.ToInt32(hex.Substring(5, 2), 16))
+            : Offline;
 
     /// <summary>Readable text colour on top of <paramref name="bg"/>: near-black on light colours, white otherwise.</summary>
     public static Color OnColor(Color bg) =>

@@ -49,4 +49,25 @@ public class DeviceStyleTests
         var loaded = HubConfig.FromJson("{\"version\":2,\"routes\":[]}");
         Assert.NotNull(loaded.Styles);
     }
+
+    [Fact]
+    public void DuplicateNamesAreAmbiguousAndGetPerPortStyles()
+    {
+        var names = new[] { "USB MIDI Interface", "USB MIDI Interface (2)", "CASIO USB-MIDI" };
+        Assert.True(DeviceNaming.IsAmbiguous("USB MIDI Interface", names));
+        Assert.True(DeviceNaming.IsAmbiguous("USB MIDI Interface (2)", names));
+        Assert.False(DeviceNaming.IsAmbiguous("CASIO USB-MIDI", names));
+
+        Assert.Equal("in:USB MIDI Interface (2)", DeviceStyles.KeyFor("in:USB MIDI Interface (2)", names));
+        Assert.Equal("CASIO USB-MIDI", DeviceStyles.KeyFor("out:CASIO USB-MIDI", names));
+        Assert.Equal("USB MIDI Interface (2)", DeviceStyles.DeviceOf("in:USB MIDI Interface (2)"));
+    }
+
+    [Fact]
+    public void InvalidHandEditedStylesAreCleanedOnLoad()
+    {
+        var config = HubConfig.FromJson("""{ "version": 2, "styles": { "Casio": { "color": "#abc", "icon": "Synth" } } }""");
+        Assert.Null(config.Styles["Casio"].Color);
+        Assert.Equal(DeviceKind.Synth, config.Styles["Casio"].Icon);
+    }
 }

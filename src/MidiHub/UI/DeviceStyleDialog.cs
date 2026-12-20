@@ -6,6 +6,7 @@ namespace MidiHub.UI;
 internal sealed class DeviceStyleDialog : Form
 {
     private readonly HubConfig _config;
+    private readonly string _styleKey;
     private readonly string _device;
     private string? _color;
     private DeviceKind _icon;
@@ -16,11 +17,13 @@ internal sealed class DeviceStyleDialog : Form
     public string? ChosenColor => _color;
     public DeviceKind ChosenIcon => _icon;
 
-    public DeviceStyleDialog(HubConfig config, string device)
+    /// <param name="styleKey">A device name, or a board key for a port whose name is ambiguous.</param>
+    public DeviceStyleDialog(HubConfig config, string styleKey)
     {
         _config = config;
-        _device = device;
-        var style = DeviceStyles.Of(config, device);
+        _styleKey = styleKey;
+        _device = DeviceStyles.DeviceOf(styleKey);
+        var style = DeviceStyles.Of(config, styleKey);
         _color = style.Color;
         _icon = style.Icon;
 
@@ -72,7 +75,7 @@ internal sealed class DeviceStyleDialog : Form
         Padding = new Padding(0, 10, 0, 0),
     };
 
-    private Color CurrentColor => Theme.Parse(_color ?? DeviceStyles.ColorOf(new HubConfig(), _device));
+    private Color CurrentColor => Theme.Parse(_color ?? DeviceStyles.ColorOf(new HubConfig(), _styleKey));
 
     private DeviceKind CurrentKind => _icon != DeviceKind.Auto ? _icon : DeviceStyles.Guess(_device);
 
@@ -132,7 +135,9 @@ internal sealed class DeviceStyleDialog : Form
         float icon = card.Height - 16 * s;
         DeviceIcons.DrawBadge(g, CurrentKind, new RectangleF(card.X + 14 * s, card.Y + 8 * s, icon, icon), color);
         using var bold = new Font(Font.FontFamily, Font.Size * 1.1f, FontStyle.Bold);
-        var title = _config.AliasOf(BoardKeys.Input(_device)) ?? _config.AliasOf(BoardKeys.Output(_device)) ?? _device;
+        var title = BoardKeys.IsKey(_styleKey)
+            ? (_config.AliasOf(_styleKey) ?? _device) + (BoardKeys.IsInput(_styleKey) ? "  (IN)" : "  (OUT)")
+            : _config.AliasOf(BoardKeys.Input(_device)) ?? _config.AliasOf(BoardKeys.Output(_device)) ?? _device;
         TextRenderer.DrawText(g, title, bold,
             new Point((int)(card.X + 26 * s + icon), (int)(card.Y + 10 * s)), Theme.Text);
         TextRenderer.DrawText(g, DeviceIcons.Label(CurrentKind) + (_icon == DeviceKind.Auto ? "  (automatic)" : ""), Font,

@@ -459,7 +459,7 @@ public sealed class PatchCanvas : Control
         {
             DeviceState.Offline => OfflineAccent,
             DeviceState.Error => ErrorAccent,
-            _ => Theme.Parse(DeviceStyles.ColorOf(_engine.Config, n.Device)),
+            _ => Theme.Parse(DeviceStyles.ColorOf(_engine.Config, _engine.StyleKey(n.Key))),
         };
         var rect = n.Rect;
         bool selected = ReferenceEquals(n, _selectedNode);
@@ -492,7 +492,7 @@ public sealed class PatchCanvas : Control
             using (var iconPath = DeviceIcons.RoundedRect(iconBox, 4 * s))
                 g.FillPath(iconBg, iconPath);
             float inset = ic * 0.18f;
-            DeviceIcons.Draw(g, DeviceStyles.KindOf(_engine.Config, n.Device), RectangleF.Inflate(iconBox, -inset, -inset), Theme.OnColor(accent));
+            DeviceIcons.Draw(g, DeviceStyles.KindOf(_engine.Config, _engine.StyleKey(n.Key)), RectangleF.Inflate(iconBox, -inset, -inset), Theme.OnColor(accent));
 
             var title = _engine.Config.NameOf(n.Key);
             var titleRect = Rectangle.Round(n.IsInput
@@ -782,8 +782,12 @@ public sealed class PatchCanvas : Control
     protected override void OnDragDrop(DragEventArgs e)
     {
         base.OnDragDrop(e);
-        if (e.Data?.GetData(DragFormat) is not string key) return;
-        PlaceDevice(key, PointToClient(new Point(e.X, e.Y)));
+        if (e.Data?.GetData(DragFormat) is not string payload) return;
+        // One board key, or several separated by newlines (a device card carries its input and its output).
+        var keys = payload.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        var at = PointToClient(new Point(e.X, e.Y));
+        for (int i = 0; i < keys.Length; i++)
+            PlaceDevice(keys[i], new Point(at.X + (int)(i * (NodeW + 60) * S), at.Y));
         Focus();
     }
 
@@ -859,7 +863,7 @@ public sealed class PatchCanvas : Control
         menu.Items.Add(new ToolStripLabel(node.Device) { Font = new Font(Font, FontStyle.Bold) });
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Rename (nickname)…", null, (_, _) => RenameRequested?.Invoke(node.Key));
-        menu.Items.Add("Colour && icon…", null, (_, _) => StyleRequested?.Invoke(node.Device));
+        menu.Items.Add("Colour && icon…", null, (_, _) => StyleRequested?.Invoke(_engine.StyleKey(node.Key)));
         if (!node.IsInput)
         {
             menu.Items.Add("Send test note (middle C, channel 1)", null, (_, _) => TestNoteRequested?.Invoke(node.Device, 1));

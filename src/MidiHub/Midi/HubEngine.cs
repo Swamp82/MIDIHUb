@@ -314,6 +314,12 @@ public sealed class HubEngine : IDisposable
             .Concat(Config.Routes.Select(r => r.Input).Where(n => n.Length > 0))
             .Distinct().ToList();
 
+    /// <summary>Every device name, inputs and outputs, plugged in or remembered.</summary>
+    public List<string> AllDeviceNames() => AllInputNames().Concat(AllOutputNames()).Distinct().ToList();
+
+    /// <summary>Key for a port's colour and icon: see <see cref="DeviceStyles.KeyFor"/>.</summary>
+    public string StyleKey(string boardKey) => DeviceStyles.KeyFor(boardKey, AllDeviceNames());
+
     public List<string> AllOutputNames() =>
         AvailableOutputs.Select(d => d.Name)
             .Concat(Config.Routes.Select(r => r.Output).Where(n => n.Length > 0))
