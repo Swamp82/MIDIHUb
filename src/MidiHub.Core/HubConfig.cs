@@ -29,6 +29,15 @@ public sealed class HubConfig
     /// </summary>
     public Dictionary<string, BoardPosition> Board { get; set; } = new();
 
+    /// <summary>
+    /// Style key → colour and icon. The key is normally the device name, so a keyboard's input and output
+    /// ports share one style. For devices Windows lists under a duplicated name ("USB MIDI Interface",
+    /// "USB MIDI Interface (2)") the input and output with the same name may be different cables, so there
+    /// the key is the board key ("in:…" / "out:…") — see <see cref="DeviceStyles.KeyFor"/>.
+    /// Devices without an entry get a colour and an icon guessed from their name.
+    /// </summary>
+    public Dictionary<string, DeviceStyle> Styles { get; set; } = new();
+
     public bool MinimizeToTray { get; set; } = true;
 
     public bool StartMinimized { get; set; }
@@ -60,6 +69,15 @@ public sealed class HubConfig
             config.Version = 2;
         }
         config.Board ??= new();
+        config.Styles ??= new();
+        foreach (var style in config.Styles.Values.Where(s => s != null))
+        {
+            // Ignore hand-edited colours that are not "#RRGGBB" rather than failing later while drawing.
+            if (style.Color != null && !DeviceStyles.IsHexColor(style.Color)) style.Color = null;
+            if (!Enum.IsDefined(style.Icon)) style.Icon = DeviceKind.Auto;
+        }
+        foreach (var key in config.Styles.Where(kv => kv.Value == null).Select(kv => kv.Key).ToList())
+            config.Styles.Remove(key);
         foreach (var r in config.Routes) r.Normalize();
         return config;
     }
@@ -92,6 +110,102 @@ public sealed class HubConfig
     /// <summary>"Nickname  [Windows name]", or just the Windows name.</summary>
     public string DisplayNameOf(string key) =>
         AliasOf(key) is { } alias ? $"{alias}  [{BoardKeys.Device(key)}]" : BoardKeys.Device(key);
+}
+
+/// <summary>What a device is, which picks the icon drawn for it.</summary>
+public enum DeviceKind
+{
+    Auto,
+    Keyboard,
+    Pads,
+    Synth,
+    Drums,
+    Controller,
+    Wireless,
+    Interface,
+    Computer,
+    Generic,
+}
+
+public sealed class DeviceStyle
+{
+    /// <summary>"#RRGGBB", or null for the automatic colour.</summary>
+    public string? Color { get; set; }
+
+    public DeviceKind Icon { get; set; } = DeviceKind.Auto;
+
+    public bool IsDefault => string.IsNullOrEmpty(Color) && Icon == DeviceKind.Auto;
+}
+
+public static class DeviceStyles
+{
+    /// <summary>The colours offered in the picker; automatic colours are taken from this list too.</summary>
+    public static readonly string[] Palette =
+    {
+        "#4F8CFF", "#22B8A6", "#F28C38", "#E5484D", "#A970FF",
+        "#F5C542", "#4CC36A", "#EC6CB9", "#7A8699", "#3FB8E8",
+    };
+
+    /// <summary>
+    /// The style key for a port: the plain device name, or the board key itself when the name is
+    /// ambiguous (see <see cref="DeviceNaming.IsAmbiguous"/>), so ports that may be different cables
+    /// never share a colour.
+    /// </summary>
+    public static string KeyFor(string boardKey, IEnumerable<string> allDeviceNames)
+    {
+        var device = BoardKeys.Device(boardKey);
+        return DeviceNaming.IsAmbiguous(device, allDeviceNames) ? boardKey : device;
+    }
+
+    /// <summary>The Windows name behind a style key (strips "in:"/"out:").</summary>
+    public static string DeviceOf(string styleKey) => BoardKeys.IsKey(styleKey) ? BoardKeys.Device(styleKey) : styleKey;
+
+    public static DeviceStyle Of(HubConfig config, string styleKey) =>
+        config.Styles.TryGetValue(styleKey, out var s) ? s : new DeviceStyle();
+
+    /// <summary>The chosen colour, or a stable automatic one picked from the style key.</summary>
+    public static string ColorOf(HubConfig config, string styleKey)
+    {
+        var c = Of(config, styleKey).Color;
+        if (!string.IsNullOrEmpty(c) && IsHexColor(c)) return c;
+        int hash = 17;
+        foreach (char ch in styleKey) hash = unchecked(hash * 31 + ch);
+        return Palette[(int)((uint)hash % Palette.Length)];
+    }
+
+    /// <summary>The chosen icon, or one guessed from the Windows name.</summary>
+    public static DeviceKind KindOf(HubConfig config, string styleKey)
+    {
+        var k = Of(config, styleKey).Icon;
+        return k != DeviceKind.Auto ? k : Guess(DeviceOf(styleKey));
+    }
+
+    public static void Set(HubConfig config, string device, string? color, DeviceKind icon)
+    {
+        var style = new DeviceStyle { Color = string.IsNullOrEmpty(color) ? null : color, Icon = icon };
+        if (style.IsDefault) config.Styles.Remove(device);
+        else config.Styles[device] = style;
+    }
+
+    public static bool IsHexColor(string? s) =>
+        s != null && s.Length == 7 && s[0] == '#' && s.Skip(1).All(Uri.IsHexDigit);
+
+    public static DeviceKind Guess(string name)
+    {
+        var n = name.ToLowerInvariant();
+        bool Has(params string[] words) => words.Any(n.Contains);
+        if (Has("loopmidi", "virtual", "wavetable", "microsoft", "loopbe", "rtpmidi", "network")) return DeviceKind.Computer;
+        if (Has("wireless", "bluetooth", "widi", "wi-fi", "wifi")) return DeviceKind.Wireless;
+        if (Has("drum", "td-", "dtx", "alesis nitro")) return DeviceKind.Drums;
+        if (Has("pad", "mpd", "launchpad", "maschine", "beatstep")) return DeviceKind.Pads;
+        if (Has("piano", "keys", "keyboard", "casio", "yamaha", "kawai", "nord", "keystation", "keylab", "oxygen", "smk", "key"))
+            return DeviceKind.Keyboard;
+        if (Has("synth", "fm-", "fm1", "fm-1", "moog", "minilogue", "microkorg", "juno", "volca", "module"))
+            return DeviceKind.Synth;
+        if (Has("fader", "control", "nanokontrol", "x-touch", "midimix")) return DeviceKind.Controller;
+        if (Has("usb-midi", "usb midi", "midisport", "um-one", "uno", "interface", "midiport", "cable")) return DeviceKind.Interface;
+        return DeviceKind.Generic;
+    }
 }
 
 public sealed class BoardPosition
@@ -132,6 +246,20 @@ public static class RouteExtensions
 
 public static class DeviceNaming
 {
+    private static readonly System.Text.RegularExpressions.Regex NumberSuffix = new(@"^(.*) \((\d+)\)$");
+
+    /// <summary>
+    /// True when Windows lists more than one device under this name ("X", "X (2)", …), so the input
+    /// "X (2)" and the output "X (2)" are not guaranteed to be the same physical device.
+    /// </summary>
+    public static bool IsAmbiguous(string name, IEnumerable<string> allNames)
+    {
+        var m = NumberSuffix.Match(name);
+        if (m.Success && int.Parse(m.Groups[2].Value) >= 2) return true;
+        var prefix = name + " (";
+        return allNames.Any(n => n.StartsWith(prefix, StringComparison.Ordinal) && NumberSuffix.IsMatch(n));
+    }
+
     /// <summary>
     /// Windows can list several identical devices with the same name (three of the same USB-MIDI cable, say).
     /// This gives the second one " (2)", the third " (3)", and so on, so routes can tell them apart.

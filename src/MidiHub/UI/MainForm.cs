@@ -10,10 +10,10 @@ public sealed class MainForm : Form
     private const int MonitorMaxLines = 1500;
     private const int ActivityFlashMs = 120;
 
-    private static readonly Color ActivityColor = Color.FromArgb(120, 220, 120);
-    private static readonly Color ErrorColor = Color.FromArgb(255, 190, 190);
-    private static readonly Color OfflineColor = Color.FromArgb(225, 225, 225);
-    private static readonly Color CustomRouteColor = Color.FromArgb(215, 230, 255);
+    private static readonly Color ActivityColor = Color.FromArgb(46, 110, 64);
+    private static readonly Color ErrorColor = Color.FromArgb(110, 40, 44);
+    private static readonly Color OfflineColor = Color.FromArgb(44, 46, 54);
+    private static readonly Color CustomRouteColor = Color.FromArgb(36, 52, 88);
 
     private readonly HubEngine _engine;
     private readonly string _configPath;
@@ -48,8 +48,7 @@ public sealed class MainForm : Form
     private bool _exiting;
 
     private readonly PatchCanvas _canvas;
-    private readonly ListView _palette = new();
-    private readonly Label _paletteEmpty = new();
+    private readonly DevicePanel _devices;
     private readonly HashSet<string> _knownDevices = new();
     private readonly HashSet<string> _newDevices = new();
 
@@ -67,8 +66,20 @@ public sealed class MainForm : Form
         Size = new Size(1180, 800);
         StartPosition = FormStartPosition.CenterScreen;
         KeyPreview = true;
+        BackColor = Theme.Background;
+        ForeColor = Theme.Text;
+        Theme.DarkTitleBar(this);
+        ToolStripManager.Renderer = new DarkToolStripRenderer();
 
         _canvas = new PatchCanvas(engine) { Dock = DockStyle.Fill };
+        _canvas.StyleRequested += EditStyle;
+
+        _devices = new DevicePanel(engine) { Dock = DockStyle.Fill };
+        _devices.RevealRequested += key => _canvas.Reveal(key);
+        _devices.PlaceRequested += key => _canvas.PlaceDevice(key);
+        _devices.StyleRequested += EditStyle;
+        _devices.RenameRequested += RenameDevice;
+        _devices.TestNoteRequested += output => SendTestNote(output, 1);
         _canvas.RoutesChanged += ApplyAndRefresh;
         _canvas.BoardChanged += () => { PopulatePalette(); MarkDirty(); };
         _canvas.EditRouteRequested += EditRoute;
@@ -184,7 +195,12 @@ public sealed class MainForm : Form
     private void BuildLayout()
     {
         // --- toolbar
-        var toolbar = new ToolStrip { GripStyle = ToolStripGripStyle.Hidden, Padding = new Padding(6, 2, 6, 2) };
+        var toolbar = new ToolStrip { GripStyle = ToolStripGripStyle.Hidden, Padding = new Padding(8, 4, 8, 4), Font = new Font(Font.FontFamily, Font.Size * 1.05f) };
+        var boardView = new ToolStripButton("◉  Board") { Checked = true, CheckOnClick = false };
+        var matrixView = new ToolStripButton("▦  Matrix && routes") { CheckOnClick = false };
+        toolbar.Items.Add(boardView);
+        toolbar.Items.Add(matrixView);
+        toolbar.Items.Add(new ToolStripSeparator());
         toolbar.Items.Add(new ToolStripButton("⟳  Rescan devices", null, (_, _) => CheckDevices(force: true)));
         toolbar.Items.Add(new ToolStripSeparator());
         toolbar.Items.Add(new ToolStripButton("＋  Add route…", null, (_, _) => AddRoute(null, null)));
@@ -192,7 +208,8 @@ public sealed class MainForm : Form
         var panic = new ToolStripButton("■  PANIC", null, (_, _) => DoPanic())
         {
             ForeColor = Color.White,
-            BackColor = Color.FromArgb(200, 40, 40),
+            BackColor = Theme.Danger,
+            Margin = new Padding(0, 1, 0, 1),
             Font = new Font(Font, FontStyle.Bold),
             ToolTipText = "Stop all sounding notes on every output (Ctrl+P)",
             Alignment = ToolStripItemAlignment.Right,
@@ -209,14 +226,23 @@ public sealed class MainForm : Form
         _matrix.MultiSelect = false;
         _matrix.SelectionMode = DataGridViewSelectionMode.CellSelect;
         _matrix.EnableHeadersVisualStyles = false;
-        _matrix.BackgroundColor = SystemColors.Window;
+        _matrix.BackgroundColor = Theme.Background;
+        _matrix.GridColor = Theme.Border;
+        _matrix.DefaultCellStyle.BackColor = Theme.Surface;
+        _matrix.DefaultCellStyle.ForeColor = Theme.Text;
+        _matrix.ColumnHeadersDefaultCellStyle.ForeColor = Theme.Text;
+        _matrix.RowHeadersDefaultCellStyle.ForeColor = Theme.Text;
+        _matrix.ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.Single;
+        _matrix.RowHeadersBorderStyle = DataGridViewHeaderBorderStyle.Single;
         _matrix.BorderStyle = BorderStyle.None;
         _matrix.RowHeadersWidthSizeMode = DataGridViewRowHeadersWidthSizeMode.DisableResizing;
         _matrix.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.AutoSize;
         _matrix.ColumnHeadersDefaultCellStyle.WrapMode = DataGridViewTriState.True;
         _matrix.ColumnHeadersDefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleCenter;
-        _matrix.ColumnHeadersDefaultCellStyle.BackColor = SystemColors.Control;
-        _matrix.RowHeadersDefaultCellStyle.BackColor = SystemColors.Control;
+        _matrix.ColumnHeadersDefaultCellStyle.BackColor = Theme.Surface2;
+        _matrix.RowHeadersDefaultCellStyle.BackColor = Theme.Surface2;
+        _matrix.ColumnHeadersDefaultCellStyle.SelectionBackColor = Theme.Surface2;
+        _matrix.RowHeadersDefaultCellStyle.SelectionBackColor = Theme.Surface2;
         _matrix.RowHeadersDefaultCellStyle.Padding = new Padding(14, 0, 0, 0); // room for the activity dot
         _matrix.DefaultCellStyle.SelectionBackColor = _matrix.DefaultCellStyle.BackColor;
         _matrix.RowTemplate.Height = 30;
@@ -232,12 +258,13 @@ public sealed class MainForm : Form
             Dock = DockStyle.Top,
             AutoSize = false,
             Height = 38,
-            ForeColor = SystemColors.GrayText,
+            ForeColor = Theme.SubText,
             Padding = new Padding(2, 2, 2, 4),
         };
-        var matrixGroup = new GroupBox { Text = "Routing matrix  (input → output)", Dock = DockStyle.Fill, Padding = new Padding(8) };
+        var matrixGroup = Theme.Section("Routing matrix  (input → output)");
         matrixGroup.Controls.Add(_matrix);
         matrixGroup.Controls.Add(matrixHint);
+        _matrix.BringToFront();
 
         // --- route list
         _routes.Dock = DockStyle.Fill;
@@ -251,6 +278,19 @@ public sealed class MainForm : Form
         _routes.Columns.Add("To", 150);
         _routes.Columns.Add("Settings", 230);
         _routes.Columns.Add("Name", 100);
+        _routes.BackColor = Theme.Surface;
+        _routes.ForeColor = Theme.Text;
+        _routes.BorderStyle = BorderStyle.None;
+        _routes.OwnerDraw = true;
+        _routes.DrawItem += (_, e) => e.DrawDefault = true;
+        _routes.DrawSubItem += (_, e) => e.DrawDefault = true;
+        _routes.DrawColumnHeader += (_, e) =>
+        {
+            using (var bg = new SolidBrush(Theme.Surface2)) e.Graphics.FillRectangle(bg, e.Bounds);
+            using (var line = new Pen(Theme.Border)) e.Graphics.DrawLine(line, e.Bounds.Right - 1, e.Bounds.Top + 4, e.Bounds.Right - 1, e.Bounds.Bottom - 4);
+            TextRenderer.DrawText(e.Graphics, e.Header?.Text ?? "", _routes.Font, Rectangle.Inflate(e.Bounds, -6, 0), Theme.SubText,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+        };
         _routes.ItemChecked += RouteChecked;
         _routes.DoubleClick += (_, _) => EditSelectedRoute();
         _routes.KeyDown += (_, e) =>
@@ -265,17 +305,21 @@ public sealed class MainForm : Form
         routeButtons.Controls.Add(MakeButton("Duplicate", (_, _) => DuplicateSelectedRoutes()));
         routeButtons.Controls.Add(MakeButton("Remove", (_, _) => RemoveSelectedRoutes()));
 
-        var routesGroup = new GroupBox { Text = "Routes", Dock = DockStyle.Fill, Padding = new Padding(8) };
+        var routesGroup = Theme.Section("Routes");
         routesGroup.Controls.Add(_routes);
         routesGroup.Controls.Add(routeButtons);
+        _routes.BringToFront();
 
-        var topSplit = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Vertical };
+        var topSplit = DarkSplit(Orientation.Vertical);
         topSplit.Panel1.Controls.Add(matrixGroup);
         topSplit.Panel2.Controls.Add(routesGroup);
 
         // --- monitor
         _monitor.Dock = DockStyle.Fill;
         _monitor.Font = new Font("Consolas", 9f);
+        _monitor.BackColor = Theme.Surface;
+        _monitor.ForeColor = Color.FromArgb(200, 206, 220);
+        _monitor.BorderStyle = BorderStyle.None;
         _monitor.IntegralHeight = false;
         _monitor.HorizontalScrollbar = true;
         _monitor.SelectionMode = SelectionMode.MultiExtended;
@@ -298,59 +342,32 @@ public sealed class MainForm : Form
         monitorBar.Controls.Add(MakeButton("Clear", (_, _) => _monitor.Items.Clear()));
         monitorBar.Controls.Add(MakeButton("Copy", (_, _) => CopyMonitorSelection(all: true)));
 
-        var monitorGroup = new GroupBox { Text = "MIDI monitor  (IN = played on a device, OUT = sent to a device)", Dock = DockStyle.Fill, Padding = new Padding(8) };
+        foreach (Control c in monitorBar.Controls)
+            if (c is CheckBox cb) { cb.ForeColor = Theme.Text; cb.FlatStyle = FlatStyle.Flat; cb.Padding = new Padding(0, 4, 8, 0); }
+        var monitorGroup = Theme.Section("MIDI monitor  ·  IN = played on a device, OUT = sent to a device");
         monitorGroup.Controls.Add(_monitor);
         monitorGroup.Controls.Add(monitorBar);
+        _monitor.BringToFront();
 
-        // --- patch board: device palette on the left, canvas on the right
-        _palette.Dock = DockStyle.Fill;
-        _palette.View = View.Details;
-        _palette.HeaderStyle = ColumnHeaderStyle.None;
-        _palette.FullRowSelect = true;
-        _palette.MultiSelect = false;
-        _palette.ShowItemToolTips = true;
-        _palette.Columns.Add("Device", 230);
-        _palette.Groups.Add(new ListViewGroup("in", "Inputs — keyboards, controllers, MIDI IN"));
-        _palette.Groups.Add(new ListViewGroup("out", "Outputs — synths, modules, MIDI OUT"));
-        _palette.ItemDrag += (_, e) =>
+        // --- patch board: device list on the left, canvas on the right
+        var paletteGroup = Theme.Section("Devices");
+        paletteGroup.Controls.Add(_devices);
+        paletteGroup.Controls.Add(new Label
         {
-            if (e.Item is ListViewItem item && item.Tag is string key)
-                _palette.DoDragDrop(new DataObject(PatchCanvas.DragFormat, key), DragDropEffects.Copy);
-        };
-        _palette.DoubleClick += (_, _) =>
-        {
-            if (_palette.SelectedItems.Count == 0 || _palette.SelectedItems[0].Tag is not string key) return;
-            if (_engine.Config.Board.ContainsKey(key)) _canvas.Reveal(key);
-            else _canvas.PlaceDevice(key);
-        };
-        _palette.Resize += (_, _) => _palette.Columns[0].Width = Math.Max(100, _palette.ClientSize.Width - 4);
-
-        _paletteEmpty.Dock = DockStyle.Bottom;
-        _paletteEmpty.AutoSize = false;
-        _paletteEmpty.Height = 70;
-        _paletteEmpty.ForeColor = SystemColors.GrayText;
-        _paletteEmpty.Padding = new Padding(2, 6, 2, 2);
-
-        var paletteHint = new Label
-        {
-            Text = "Every MIDI port Windows reports. Drag one onto the board, or double-click to place it " +
-                   "(or to find its block if it is already there). New devices appear as soon as you plug them in.",
-            Dock = DockStyle.Top,
+            Text = "Drag a device onto the board (IN / OUT chips: one port).\nRight-click: colour, icon, nickname.",
+            Dock = DockStyle.Bottom,
             AutoSize = false,
-            Height = 64,
-            ForeColor = SystemColors.GrayText,
-            Padding = new Padding(2, 2, 2, 6),
-        };
-        var paletteGroup = new GroupBox { Text = "Available devices", Dock = DockStyle.Fill, Padding = new Padding(8) };
-        paletteGroup.Controls.Add(_palette);
-        paletteGroup.Controls.Add(paletteHint);
-        paletteGroup.Controls.Add(_paletteEmpty);
-        _palette.BringToFront();
+            Height = 46,
+            ForeColor = Theme.SubText,
+            Padding = new Padding(2, 6, 2, 0),
+        });
+        _devices.BringToFront();
 
-        var boardSplit = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Vertical, FixedPanel = FixedPanel.Panel1 };
+        var boardSplit = DarkSplit(Orientation.Vertical);
+        boardSplit.FixedPanel = FixedPanel.Panel1;
         boardSplit.Panel1.Controls.Add(paletteGroup);
-        var zoomLabel = new Label { AutoSize = true, Padding = new Padding(6, 7, 6, 0), Text = "100%" };
-        var zoomBar = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = false, Padding = new Padding(2) };
+        var zoomLabel = new Label { AutoSize = true, Padding = new Padding(6, 7, 6, 0), Text = "100%", ForeColor = Theme.Text };
+        var zoomBar = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = false, Padding = new Padding(6, 4, 6, 4), BackColor = Theme.Background };
         zoomBar.Controls.Add(MakeButton("Fit all", (_, _) => _canvas.FitAll()));
         zoomBar.Controls.Add(MakeButton("−", (_, _) => _canvas.SetZoom(_canvas.Zoom / 1.2f)));
         zoomBar.Controls.Add(MakeButton("+", (_, _) => _canvas.SetZoom(_canvas.Zoom * 1.2f)));
@@ -360,7 +377,7 @@ public sealed class MainForm : Form
         {
             AutoSize = true,
             Padding = new Padding(12, 7, 0, 0),
-            ForeColor = SystemColors.GrayText,
+            ForeColor = Theme.SubText,
             Text = "Mouse wheel zooms · drag empty space to pan",
         });
         foreach (Control c in zoomBar.Controls) if (c is Button b) b.MinimumSize = new Size(44, 0);
@@ -368,19 +385,27 @@ public sealed class MainForm : Form
         boardSplit.Panel2.Controls.Add(_canvas);
         boardSplit.Panel2.Controls.Add(zoomBar);
 
-        var tabs = new TabControl { Dock = DockStyle.Fill, Padding = new Point(14, 4) };
-        var boardTab = new TabPage("Patch board");
-        boardTab.Controls.Add(boardSplit);
-        var matrixTab = new TabPage("Matrix && route list");
-        matrixTab.Controls.Add(topSplit);
-        tabs.TabPages.Add(boardTab);
-        tabs.TabPages.Add(matrixTab);
+        var views = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Background };
+        views.Controls.Add(boardSplit);
+        views.Controls.Add(topSplit);
+        topSplit.Visible = false;
+        void ShowView(bool board)
+        {
+            boardSplit.Visible = board;
+            topSplit.Visible = !board;
+            boardView.Checked = board;
+            matrixView.Checked = !board;
+        }
+        boardView.Click += (_, _) => ShowView(true);
+        matrixView.Click += (_, _) => ShowView(false);
 
-        var mainSplit = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal };
-        mainSplit.Panel1.Controls.Add(tabs);
+        var mainSplit = DarkSplit(Orientation.Horizontal);
+        mainSplit.Panel1.Controls.Add(views);
         mainSplit.Panel2.Controls.Add(monitorGroup);
 
-        var statusStrip = new StatusStrip();
+        var statusStrip = new StatusStrip { SizingGrip = false };
+        _status.ForeColor = Theme.SubText;
+        _counts.ForeColor = Theme.SubText;
         statusStrip.Items.Add(_status);
         statusStrip.Items.Add(_counts);
 
@@ -388,6 +413,7 @@ public sealed class MainForm : Form
         Controls.Add(toolbar);
         Controls.Add(statusStrip);
         mainSplit.BringToFront();
+        MainMenuStrip?.SendToBack(); // menu bar above the toolbar
 
         Shown += (_, _) =>
         {
@@ -402,7 +428,7 @@ public sealed class MainForm : Form
                 catch (InvalidOperationException) { }
             }
             SetSplit(mainSplit, (int)(mainSplit.Height * 0.68));
-            SetSplit(boardSplit, (int)(270 * DeviceDpi / 96f));
+            SetSplit(boardSplit, (int)(300 * DeviceDpi / 96f));
             SetSplit(topSplit, (int)(topSplit.Width * 0.52));
         };
     }
@@ -410,8 +436,18 @@ public sealed class MainForm : Form
     private static Button MakeButton(string text, EventHandler onClick)
     {
         var b = new Button { Text = text, AutoSize = true, MinimumSize = new Size(80, 0) };
+        Theme.StyleButton(b);
         b.Click += onClick;
         return b;
+    }
+
+    /// <summary>A split container whose splitter is a thin dark line.</summary>
+    private static SplitContainer DarkSplit(Orientation orientation)
+    {
+        var split = new SplitContainer { Dock = DockStyle.Fill, Orientation = orientation, BackColor = Theme.Border, SplitterWidth = 3 };
+        split.Panel1.BackColor = Theme.Background;
+        split.Panel2.BackColor = Theme.Background;
+        return split;
     }
 
     private void BuildTray()
@@ -555,38 +591,16 @@ public sealed class MainForm : Form
         _engine.AvailableInputs.Select(d => BoardKeys.Input(d.Name))
             .Concat(_engine.AvailableOutputs.Select(d => BoardKeys.Output(d.Name)));
 
-    private void PopulatePalette()
-    {
-        _palette.BeginUpdate();
-        _palette.Items.Clear();
-        var bold = new Font(_palette.Font, FontStyle.Bold);
-        foreach (var (devices, isInput) in new[] { (_engine.AvailableInputs, true), (_engine.AvailableOutputs, false) })
-        {
-            foreach (var d in devices)
-            {
-                var key = isInput ? BoardKeys.Input(d.Name) : BoardKeys.Output(d.Name);
-                bool onBoard = _engine.Config.Board.ContainsKey(key);
-                bool isNew = _newDevices.Contains(key) && !onBoard;
-                var status = isInput ? _engine.InputStatus(d.Name) : _engine.OutputStatus(d.Name);
-                var item = new ListViewItem((isInput ? "▸  " : "◂  ") + _engine.Config.DisplayNameOf(key) + (isNew ? "   (new)" : onBoard ? "   ✓ on board" : ""))
-                {
-                    Tag = key,
-                    Group = _palette.Groups[isInput ? 0 : 1],
-                    ToolTipText = d.Name + (status.State == DeviceState.Error ? "\nBusy: " + status.Error : "") +
-                                  (onBoard ? "\nOn the board. Double-click to find its block." : "\nDrag onto the board, or double-click."),
-                };
-                if (isNew) item.Font = bold;
-                if (onBoard) item.ForeColor = SystemColors.GrayText;
-                if (status.State == DeviceState.Error) item.ForeColor = Color.Firebrick;
-                _palette.Items.Add(item);
-            }
-        }
-        _palette.EndUpdate();
+    private void PopulatePalette() => _devices.Rebuild();
 
-        _paletteEmpty.Text = _engine.AvailableInputs.Count + _engine.AvailableOutputs.Count == 0
-            ? "No MIDI devices found. Plug in a USB-MIDI keyboard or adapter — it will appear here automatically."
-            : "";
-        _paletteEmpty.Visible = _paletteEmpty.Text.Length > 0;
+    /// <param name="styleKey">Device name, or a board key for an ambiguously named port (see DeviceStyles.KeyFor).</param>
+    private void EditStyle(string styleKey)
+    {
+        using var dlg = new DeviceStyleDialog(_engine.Config, styleKey);
+        if (dlg.ShowDialog(this) != DialogResult.OK) return;
+        DeviceStyles.Set(_engine.Config, styleKey, dlg.ChosenColor, dlg.ChosenIcon);
+        RefreshAll();
+        MarkDirty();
     }
 
     private void RefreshAll()
@@ -722,7 +736,7 @@ public sealed class MainForm : Form
         var dot = isRowHeader
             ? new Rectangle(e.CellBounds.Left + 6, e.CellBounds.Top + (e.CellBounds.Height - size) / 2, size, size)
             : new Rectangle(e.CellBounds.Left + 5, e.CellBounds.Top + 5, size, size);
-        using var brush = new SolidBrush(active ? Color.FromArgb(30, 190, 60) : Color.FromArgb(200, 200, 200));
+        using var brush = new SolidBrush(active ? Theme.Activity : Theme.Offline);
         e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
         e.Graphics.FillEllipse(brush, dot);
         e.Handled = true;
@@ -881,10 +895,10 @@ public sealed class MainForm : Form
             item.SubItems.Add(r.Name);
 
             bool active = _engine.IsRouteActive(r.Id);
-            if (!r.Enabled) item.ForeColor = SystemColors.GrayText;
+            if (!r.Enabled) item.ForeColor = Theme.SubText;
             else if (!active)
             {
-                item.ForeColor = Color.Firebrick;
+                item.ForeColor = Theme.Error;
                 item.ToolTipText = "A device in this route is not connected or could not be opened.";
             }
             item.Selected = selected.Contains(r);
@@ -989,6 +1003,7 @@ public sealed class MainForm : Form
 
         UpdateActivityLights();
         _canvas.Tick();
+        _devices.Tick();
         DrainMonitor();
     }
 
@@ -1001,7 +1016,7 @@ public sealed class MainForm : Form
             var color = HeaderColor(_engine.InputStatus(name).State, now - _engine.InputActivity(name));
             if (SetHeaderColor("in:" + name, color))
             {
-                _matrix.Rows[i].HeaderCell.Style.BackColor = color == ActivityColor ? SystemColors.Control : color;
+                _matrix.Rows[i].HeaderCell.Style.BackColor = color == ActivityColor ? Theme.Surface2 : color;
                 _matrix.InvalidateCell(-1, i);
             }
         }
@@ -1011,7 +1026,7 @@ public sealed class MainForm : Form
             var color = HeaderColor(_engine.OutputStatus(name).State, now - _engine.OutputActivity(name));
             if (SetHeaderColor("out:" + name, color))
             {
-                _matrix.Columns[i].HeaderCell.Style.BackColor = color == ActivityColor ? SystemColors.Control : color;
+                _matrix.Columns[i].HeaderCell.Style.BackColor = color == ActivityColor ? Theme.Surface2 : color;
                 _matrix.InvalidateCell(i, -1);
             }
         }
@@ -1022,7 +1037,7 @@ public sealed class MainForm : Form
         DeviceState.Offline => OfflineColor,
         DeviceState.Error => ErrorColor,
         DeviceState.Open when sinceActivity < ActivityFlashMs => ActivityColor,
-        _ => SystemColors.Control,
+        _ => Theme.Surface2,
     };
 
     private bool SetHeaderColor(string key, Color color)
@@ -1174,6 +1189,7 @@ public sealed class MainForm : Form
             _engine.Config.Routes = preset.Routes;
             _engine.Config.Aliases = preset.Aliases;
             _engine.Config.Board = preset.Board;
+            if (preset.Styles.Count > 0) _engine.Config.Styles = preset.Styles;
             ApplyAndRefresh();
             SetStatus("Preset loaded: " + Path.GetFileName(dlg.FileName));
         }
