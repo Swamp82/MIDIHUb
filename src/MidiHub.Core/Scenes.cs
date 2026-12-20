@@ -18,6 +18,9 @@ public sealed class Scene
     /// <summary>RC-5 memory 1–99 to select with this scene, or null to leave the looper alone.</summary>
     public int? Rc5Memory { get; set; }
 
+    /// <summary>Tempo to set on the MIDI clock with this scene, or null to keep the current tempo.</summary>
+    public double? Bpm { get; set; }
+
     /// <summary>A learned key, pad, footswitch or program change ("input|status|data1") that calls up this scene.</summary>
     public string? Trigger { get; set; }
 }
@@ -44,6 +47,7 @@ public sealed class SceneSettings
             foreach (var r in s.Routes) r.Normalize();
             if (s.Flow8Snapshot is < 1 or > 15) s.Flow8Snapshot = null;
             if (s.Rc5Memory is < 1 or > Rc5.Memories) s.Rc5Memory = null;
+            if (s.Bpm is { } bpm) s.Bpm = Math.Clamp(bpm, Rc5.MinBpm, Rc5.MaxBpm);
         }
         // Two scenes can't share an id (hand-edited or copied files).
         var seen = new HashSet<Guid>();

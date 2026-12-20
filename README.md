@@ -6,6 +6,8 @@ A modular Windows app for your music gear. Switch modules on in **Options → Se
 |---|---|
 | **MIDI routing** (on by default) | Connect several USB-MIDI keyboards (or any MIDI gear through USB-MIDI adapter cables) and route, merge and split MIDI between them on a drag-and-drop **patch board**. |
 | **Behringer FLOW 8** | Control a FLOW 8 mixer over USB from the PC (see below). |
+| **MIDI clock** | One tempo for every device: tap tempo, start/stop for all, or follow another device's clock and pass it on (see below). |
+| **CC mapping** | Turn a knob, fader or pedal into another controller on any device, rescaled or inverted (see below). |
 | **Live scenes** | Save whole setups (wires, FLOW 8 snapshot, RC-5 memory) and switch with one click, a footswitch or a program change (see below). |
 | **BOSS RC-5 Loop Station** | Big buttons for the looper, memory select, start/stop and a MIDI clock with tap tempo (see below). |
 
@@ -94,6 +96,26 @@ must show that value; a control that doesn't match twice is no longer updated fr
 (`flow8SyncSkip` in `config.json`). A FLOW 8 firmware update could change the protocol.
 
 Testing on real hardware: see the checklist in [`docs/TESTING.md`](docs/TESTING.md).
+
+## MIDI clock
+
+Switch on **MIDI clock** in Settings, then tick the devices that should get the clock.
+
+- **Tempo:** − / +, type the BPM, or **TAP**. The beat lights show the bar.
+- **START all / STOP all** start and stop every ticked device together.
+- **Clock from:** *Music Hub* sends its own clock; pick an input instead to follow that device (e.g. the RC-5) and pass its clock and start/stop on to the ticked devices.
+- **Footswitch…** learns a pedal, pad or key for tap tempo, start and stop.
+- Each device must be set to follow external MIDI clock (RC-5: SYNC CLOCK = AUTO). While this module is on, the RC-5 page leaves the clock to it.
+- A scene can set the tempo too (right-click a scene → *Tempo*).
+
+## CC mapping
+
+Switch on **CC mapping** in Settings and click **＋ Add mapping…**.
+
+- **From:** the device, channel and controller. Click **Learn** and move the knob, fader or pedal.
+- **To:** any device, channel and controller. **FLOW 8 control…** fills in a mixer fader, mute, pan or send.
+- **Ranges:** use only part of the knob (e.g. 40–80) and/or send only part of the range (e.g. 20–100); **Invert** turns it upside down.
+- The list shows each mapping's last value live. Mappings work even with the MIDI routing module off.
 
 ## Live scenes
 

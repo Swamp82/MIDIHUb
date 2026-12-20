@@ -11,6 +11,8 @@ public static class HubModules
     public const string Flow8 = "flow8";
     public const string Rc5 = "rc5";
     public const string Scenes = "scenes";
+    public const string Clock = "clock";
+    public const string CcMap = "ccmap";
 
     public static readonly IReadOnlyList<ModuleInfo> All = new[]
     {
@@ -18,6 +20,10 @@ public static class HubModules
             "Connect keyboards, synths and USB-MIDI adapters on a patch board: routing, splits, transpose, monitor.", true),
         new ModuleInfo(Scenes, "Live scenes",
             "Save whole setups (wires, FLOW 8 snapshot, RC-5 memory) and switch with one click, a footswitch or a program change, with no stuck notes.", false),
+        new ModuleInfo(Clock, "MIDI clock",
+            "One tempo for every device: tap tempo, start/stop for all, or follow another device's clock and pass it on.", false),
+        new ModuleInfo(CcMap, "CC mapping",
+            "Turn a knob, fader or pedal into another controller on any device, with its range rescaled or inverted.", false),
         new ModuleInfo(Flow8, "Behringer FLOW 8",
             "Control a FLOW 8 mixer by USB (or Bluetooth): faders, EQ, sends, effects and snapshots, following the mixer.", false),
         new ModuleInfo(Rc5, "BOSS RC-5 Loop Station",

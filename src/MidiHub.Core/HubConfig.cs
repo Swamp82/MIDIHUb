@@ -71,6 +71,12 @@ public sealed class HubConfig
     /// <summary>Live scenes: saved setups to switch between with one click, a footswitch or a program change.</summary>
     public SceneSettings Scenes { get; set; } = new();
 
+    /// <summary>MIDI clock module: tempo, where the clock comes from and which devices get it.</summary>
+    public ClockSettings Clock { get; set; } = new();
+
+    /// <summary>CC mapping module: controllers turned into other controllers.</summary>
+    public List<CcMap> CcMaps { get; set; } = new();
+
     /// <summary>Which modules are switched on, by <see cref="ModuleInfo.Id"/>. Missing = the module's default.</summary>
     public Dictionary<string, bool> Modules { get; set; } = new();
 
@@ -124,6 +130,11 @@ public sealed class HubConfig
         config.Rc5.Normalize();
         config.Scenes ??= new();
         config.Scenes.Normalize();
+        config.Clock ??= new();
+        config.Clock.Normalize();
+        config.CcMaps ??= new();
+        config.CcMaps.RemoveAll(m => m == null);
+        foreach (var m in config.CcMaps) m.Normalize();
         config.Flow8SyncSeconds = Math.Clamp(config.Flow8SyncSeconds, 0, 600);
         config.ModuleWindows ??= new();
         foreach (var key in config.ModuleWindows.Where(kv => kv.Value == null).Select(kv => kv.Key).ToList())
@@ -347,6 +358,30 @@ public sealed class WindowPlacement
     public int Width { get; set; }
     public int Height { get; set; }
     public bool Maximized { get; set; }
+}
+
+public sealed class ClockSettings
+{
+    public double Bpm { get; set; } = 120;
+
+    /// <summary>Input whose clock is followed and passed on, or null for Music Hub's own clock.</summary>
+    public string? Source { get; set; }
+
+    /// <summary>Outputs that get the clock and start/stop.</summary>
+    public List<string> Outputs { get; set; } = new();
+
+    /// <summary>Learned controls ("input|status|data1") for tap tempo, start and stop.</summary>
+    public string? TapTrigger { get; set; }
+    public string? StartTrigger { get; set; }
+    public string? StopTrigger { get; set; }
+
+    public void Normalize()
+    {
+        Bpm = Math.Clamp(Bpm, Core.Rc5.MinBpm, Core.Rc5.MaxBpm);
+        Outputs ??= new();
+        Outputs = Outputs.Where(o => !string.IsNullOrEmpty(o)).Distinct().ToList();
+        if (string.IsNullOrEmpty(Source)) Source = null;
+    }
 }
 
 public sealed class Rc5Settings

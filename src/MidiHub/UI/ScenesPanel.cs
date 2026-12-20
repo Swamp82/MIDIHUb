@@ -17,6 +17,7 @@ internal sealed class ScenesPanel : UserControl, IModulePage
     private readonly Action _routesChanged;
     private readonly Func<int, string?> _loadFlow8Snapshot;
     private readonly Func<int, string?> _selectRc5Memory;
+    private readonly Func<double, string?> _setTempo;
     private readonly FlowLayoutPanel _grid = new() { Dock = DockStyle.Fill, AutoScroll = true, Padding = new Padding(10), BackColor = Theme.Background };
     private readonly Label _now = new() { AutoSize = true, Font = new Font(Control.DefaultFont.FontFamily, 14f, FontStyle.Bold), Padding = new Padding(0, 4, 12, 0) };
     private readonly Label _changed = new() { AutoSize = true, Padding = new Padding(0, 9, 6, 0), ForeColor = Color.FromArgb(240, 180, 70), Visible = false };
@@ -37,8 +38,9 @@ internal sealed class ScenesPanel : UserControl, IModulePage
 
     private SceneSettings Settings => _engine.Config.Scenes;
 
-    public ScenesPanel(HubEngine engine, Action routesChanged, Func<int, string?> loadFlow8Snapshot, Func<int, string?> selectRc5Memory)
+    public ScenesPanel(HubEngine engine, Action routesChanged, Func<int, string?> loadFlow8Snapshot, Func<int, string?> selectRc5Memory, Func<double, string?> setTempo)
     {
+        _setTempo = setTempo;
         _engine = engine;
         _routesChanged = routesChanged;
         _loadFlow8Snapshot = loadFlow8Snapshot;
@@ -160,6 +162,7 @@ internal sealed class ScenesPanel : UserControl, IModulePage
         var extras = new List<string> { scene.Routes.Count == 1 ? "1 wire" : $"{scene.Routes.Count} wires" };
         if (scene.Flow8Snapshot is { } snap) extras.Add($"FLOW 8 snap {snap}");
         if (scene.Rc5Memory is { } memory) extras.Add($"RC-5 mem {memory}");
+        if (scene.Bpm is { } bpm) extras.Add($"{bpm:0.#} BPM");
         lines.Add(string.Join(" · ", extras));
         if (scene.Trigger != null) lines.Add("⚡ " + TriggerText(scene.Trigger));
         return string.Join("\n", lines);
@@ -194,6 +197,11 @@ internal sealed class ScenesPanel : UserControl, IModulePage
         {
             if (_loadFlow8Snapshot(snap) is { } error) problems.Add($"FLOW 8 snapshot {snap} not loaded: {error}");
             else done.Add($"FLOW 8 snapshot {snap}");
+        }
+        if (scene.Bpm is { } bpm)
+        {
+            if (_setTempo(bpm) is { } error) problems.Add($"tempo {bpm:0.#} set, but {error}");
+            else done.Add($"{bpm:0.#} BPM");
         }
         if (scene.Rc5Memory is { } memory)
         {
@@ -263,6 +271,20 @@ internal sealed class ScenesPanel : UserControl, IModulePage
             if (int.TryParse(answer, out var memory)) SetRc5(scene, Math.Clamp(memory, 1, Rc5.Memories));
         });
         menu.Items.Add(rc5);
+
+        var tempo = new ToolStripMenuItem("Tempo (MIDI clock)");
+        tempo.DropDownItems.Add(new ToolStripMenuItem("None (keep the current tempo)", null, (_, _) => { scene.Bpm = null; Save(); Rebuild(); }) { Checked = scene.Bpm == null });
+        tempo.DropDownItems.Add(scene.Bpm is { } b ? $"{b:0.#} BPM (change…)" : "Set BPM…", null, (_, _) =>
+        {
+            var answer = InputDialog.Show(this, "Scene tempo", $"BPM for this scene ({Rc5.MinBpm}–{Rc5.MaxBpm}):", (scene.Bpm ?? _engine.Config.Clock.Bpm).ToString("0.#"));
+            if (double.TryParse(answer?.Replace(',', '.'), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var value))
+            {
+                scene.Bpm = Math.Round(Math.Clamp(value, Rc5.MinBpm, Rc5.MaxBpm), 1);
+                Save();
+                Rebuild();
+            }
+        });
+        menu.Items.Add(tempo);
         menu.Items.Add(new ToolStripSeparator());
 
         menu.Items.Add("Call up from a key, pad, footswitch or program change… (learn)", null, (_, _) =>

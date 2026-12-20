@@ -121,6 +121,26 @@ On the RC-5 first: SETUP → CONTROL → CC#80 FUNC = TRK PLY/STP, CC#81 = TRK S
 - [ ] **Footswitch…** → *Next scene: learn* → press a pedal or pad: it steps through the scenes, wrapping round.
 - [ ] Close and reopen Music Hub: the scenes, their triggers and which one is live are remembered.
 
+## 9. MIDI clock
+
+- [ ] Settings → switch on **MIDI clock**. Tick the RC-5 (SYNC CLOCK = AUTO on the RC-5) and any synth that follows clock.
+- [ ] Set 100 BPM: the RC-5 shows 100. The beat lights blink in time.
+- [ ] **TAP** four times at a steady speed: the BPM follows.
+- [ ] **START all** / **STOP all** start and stop the RC-5 (and the other ticked devices).
+- [ ] The RC-5 page's clock tickbox now says the clock module sends the clock.
+- [ ] **Clock from:** pick the RC-5 (CLOCK OUT on): the BPM shows the RC-5's tempo and the other ticked devices follow it.
+- [ ] **Footswitch…** → Tap tempo → press a pedal or pad: tapping it sets the tempo.
+- [ ] Right-click a scene → Tempo → 140: calling up that scene sets 140 BPM.
+
+## 10. CC mapping
+
+- [ ] Settings → switch on **CC mapping**. **＋ Add mapping…** → **Learn** → turn a knob on the SMK-37: From fills in.
+- [ ] **FLOW 8 control…** → *Ch 1 fader* → OK. Turning the knob moves the FLOW 8's channel 1 fader. "Now" shows the values.
+- [ ] Edit it: *Send the range* 0–100 and **Invert**: the knob now works backwards and never goes above 100.
+- [ ] Untick the mapping: the knob stops moving the fader. Tick it again: it works.
+- [ ] Map a knob to a synth's filter (e.g. CC 74 → FM-1 CC 74): the sound changes.
+- [ ] Unplug the target device: the mapping turns grey and the status line says so.
+
 ## What to send back
 
 - [ ] Screenshots of anything wrong

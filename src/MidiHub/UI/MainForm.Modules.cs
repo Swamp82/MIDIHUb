@@ -20,6 +20,8 @@ public sealed partial class MainForm
     private Flow8Panel _flow8Panel = null!;
     private Rc5Panel _rc5Panel = null!;
     private ScenesPanel _scenesPanel = null!;
+    private ClockPanel _clockPanel = null!;
+    private CcMapPanel _ccMapPanel = null!;
     private readonly Dictionary<string, IModulePage> _modulePages = new();
     private bool _rc5HintShown;
     private ToolStripMenuItem _routesMenu = null!;
@@ -35,7 +37,13 @@ public sealed partial class MainForm
         _pages[HubModules.Rc5] = _rc5Panel;
         _modulePages[HubModules.Flow8] = _flow8Panel;
         _modulePages[HubModules.Rc5] = _rc5Panel;
-        _scenesPanel = new ScenesPanel(_engine, ApplyAndRefresh, LoadFlow8Snapshot, SelectRc5Memory);
+        _clockPanel = new ClockPanel(_engine, MarkDirty);
+        _pages[HubModules.Clock] = _clockPanel;
+        _modulePages[HubModules.Clock] = _clockPanel;
+        _ccMapPanel = new CcMapPanel(_engine, MarkDirty);
+        _pages[HubModules.CcMap] = _ccMapPanel;
+        _modulePages[HubModules.CcMap] = _ccMapPanel;
+        _scenesPanel = new ScenesPanel(_engine, ApplyAndRefresh, LoadFlow8Snapshot, SelectRc5Memory, SetTempo);
         _pages[HubModules.Scenes] = _scenesPanel;
         _modulePages[HubModules.Scenes] = _scenesPanel;
         foreach (var page in _pages.Values)
@@ -136,6 +144,7 @@ public sealed partial class MainForm
             _engine.RoutingEnabled = midiOn;
             _engine.Apply();
         }
+        _rc5Panel.ClockModuleOn = config.IsModuleOn(HubModules.Clock);
         foreach (var (id, page) in _modulePages) page.SetActive(config.IsModuleOn(id));
 
         _routesMenu.Visible = midiOn;
@@ -300,6 +309,13 @@ public sealed partial class MainForm
         if (_engine.Config.IsModuleOn(HubModules.Flow8)) return _flow8Panel.LoadSnapshot(number);
         var output = _engine.Config.Flow8Output ?? _engine.AvailableOutputs.Select(d => d.Name).FirstOrDefault(Flow8.IsFlow8);
         return output == null ? "no FLOW 8 found" : _engine.Send(output, Flow8.Snapshot(number));
+    }
+
+    /// <summary>For scenes: set the MIDI clock's tempo.</summary>
+    private string? SetTempo(double bpm)
+    {
+        _clockPanel.SetBpm(bpm);
+        return _engine.Config.IsModuleOn(HubModules.Clock) ? null : "the MIDI clock module is off";
     }
 
     /// <summary>For scenes: select an RC-5 memory through its page, or straight to its port if that module is off.</summary>

@@ -366,9 +366,27 @@ internal sealed class Rc5Panel : UserControl, IModulePage
             SetStatus(Rc5.IsRc5(_output) ? "Ready." : "Ready (this port's name doesn't look like an RC-5).", error: false);
     }
 
+    private bool _clockModuleOn;
+
+    /// <summary>
+    /// While the MIDI clock module is on it sends the clock (tick the RC-5 there), so this page doesn't send
+    /// a second one.
+    /// </summary>
+    public bool ClockModuleOn
+    {
+        get => _clockModuleOn;
+        set
+        {
+            _clockModuleOn = value;
+            _sendClock.Enabled = !value;
+            _sendClock.Text = value ? "MIDI clock module sends the clock (tick the RC-5 there)" : "Send MIDI clock to the RC-5";
+            UpdateClock();
+        }
+    }
+
     private void UpdateClock()
     {
-        if (_active && Settings.SendClock && _output != null) _clock.Start(() => _sender);
+        if (_active && Settings.SendClock && !_clockModuleOn && _output != null) _clock.Start(() => _sender);
         else _clock.Stop();
     }
 

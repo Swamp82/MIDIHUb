@@ -27,6 +27,18 @@ public readonly record struct MonitorEvent(DateTime Time, string Device, int Mes
 public sealed class HubEngine : IDisposable
 {
     private readonly MidiRouter _router = new();
+    private readonly CcMapper _ccMapper = new();
+    private List<CcMap> _ccMaps = new();
+
+    /// <summary>Live CC mappings (set by the CC mapping module; empty while it is off).</summary>
+    public void SetCcMaps(IEnumerable<CcMap> maps)
+    {
+        _ccMaps = maps.Where(m => m.Enabled && m.Output.Length > 0).ToList();
+        Apply();
+    }
+
+    /// <summary>The last value in and out of a mapping, if it has fired.</summary>
+    public (int In, int Out, long When)? CcMapLast(Guid id) => _ccMapper.Last(id);
     private readonly Dictionary<string, MidiInputPort> _inputs = new();
     private readonly Dictionary<string, MidiOutputPort> _outputs = new();
     private readonly Dictionary<string, string> _errors = new();
@@ -105,6 +117,9 @@ public sealed class HubEngine : IDisposable
             ? AvailableInputs.Select(d => d.Name).ToHashSet()
             : enabled.Select(r => r.Input).ToHashSet();
         neededInputs.UnionWith(_heldInputs);
+        neededOutputs.UnionWith(_ccMaps.Select(m => m.Output));
+        if (_ccMaps.Any(m => m.Input == null)) neededInputs.UnionWith(AvailableInputs.Select(d => d.Name));
+        else neededInputs.UnionWith(_ccMaps.Select(m => m.Input!));
 
         foreach (var device in AvailableOutputs)
         {
@@ -146,6 +161,7 @@ public sealed class HubEngine : IDisposable
 
         if (!RoutingEnabled) _router.ReleaseAllNotes(); // no notes left hanging when routing stops
         _router.Update(routes, ResolveOutput, n => _inputs.ContainsKey(n));
+        _ccMapper.Update(_ccMaps, name => _outputs.TryGetValue(name, out var port) ? port.SendShort : null);
 
         foreach (var name in _inputs.Keys.Where(n => !neededInputs.Contains(n)).ToList())
         {
@@ -171,6 +187,7 @@ public sealed class HubEngine : IDisposable
     private void OnShort(MidiInputPort port, int message)
     {
         int routed = _router.RouteShort(port.Name, message);
+        routed += _ccMapper.Process(port.Name, message);
         try { ShortArrived?.Invoke(port.Name, message); } catch { /* a listener's bug must not stop MIDI input */ }
 
         if ((message & 0xF0) == 0x90 && ((message >> 16) & 0x7F) > 0)

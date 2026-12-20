@@ -24,6 +24,14 @@ internal sealed class MidiClock : IDisposable
 
     public bool Running => _running;
 
+    private long _ticks;
+
+    /// <summary>Ticks sent since the last <see cref="ResetTicks"/> (24 per beat), for a beat light.</summary>
+    public long Ticks => Interlocked.Read(ref _ticks);
+
+    /// <summary>Counts from beat 1 again (call when sending Start).</summary>
+    public void ResetTicks() => Interlocked.Exchange(ref _ticks, 0);
+
     /// <summary>Starts ticking to whatever <paramref name="target"/> returns (asked again each tick, so a replugged device is picked up).</summary>
     public void Start(Func<Action<int>?> target)
     {
@@ -56,6 +64,7 @@ internal sealed class MidiClock : IDisposable
                 if (wait > 0) { Thread.SpinWait(50); continue; }
 
                 _target()?.Invoke(Core.Rc5.Clock);
+                Interlocked.Increment(ref _ticks);
                 double tick = Core.Rc5.TickMilliseconds(Bpm);
                 next += tick;
                 if (now - next > tick * 4) next = now + tick; // fell far behind (PC asleep?): don't burst
