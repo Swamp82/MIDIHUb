@@ -31,6 +31,7 @@ public sealed class HubEngine : IDisposable
     private readonly Dictionary<string, MidiOutputPort> _outputs = new();
     private readonly Dictionary<string, string> _errors = new();
     private readonly HashSet<string> _heldOutputs = new();
+    private readonly HashSet<string> _heldInputs = new();
     private readonly ConcurrentQueue<MonitorEvent> _monitor = new();
     private int _monitorCount;
 
@@ -103,6 +104,7 @@ public sealed class HubEngine : IDisposable
         var neededInputs = Config.OpenAllInputs && RoutingEnabled
             ? AvailableInputs.Select(d => d.Name).ToHashSet()
             : enabled.Select(r => r.Input).ToHashSet();
+        neededInputs.UnionWith(_heldInputs);
 
         foreach (var device in AvailableOutputs)
         {
@@ -222,6 +224,17 @@ public sealed class HubEngine : IDisposable
         if (changed) Apply();
     }
 
+    /// <summary>Keeps an input open even when no route uses it (e.g. to receive the FLOW 8's settings), or lets it close.</summary>
+    public void HoldInput(string? input, bool hold)
+    {
+        if (input == null) return;
+        bool changed = hold ? _heldInputs.Add(input) : _heldInputs.Remove(input);
+        if (changed) Apply();
+    }
+
+    /// <summary>Every SysEx message received, with the input's name. Raised on a MIDI driver thread.</summary>
+    public event Action<string, byte[]>? SysExArrived;
+
     /// <summary>
     /// Sends short messages to an output: through the open port if a route or <see cref="HoldOutput"/>
     /// keeps it open, otherwise by opening it briefly. Returns null on success, otherwise what went wrong.
@@ -276,7 +289,9 @@ public sealed class HubEngine : IDisposable
     private void OnSysEx(MidiInputPort port, byte[] data)
     {
         int routed = _router.RouteSysEx(port.Name, data);
-        if (MonitorEnabled)
+        try { SysExArrived?.Invoke(port.Name, data); } catch { /* a listener's bug must not stop MIDI input */ }
+        // The FLOW 8 sends a 3 KB settings copy every couple of seconds while syncing: keep it out of the monitor.
+        if (MonitorEnabled && !Core.Flow8Dump.IsDump(data))
             Enqueue(new MonitorEvent(DateTime.Now, port.Name, 0xF0, data, routed, Wires: _router.RouteCountFor(port.Name)));
     }
 

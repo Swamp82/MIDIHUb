@@ -8,7 +8,7 @@ namespace MidiHub.UI;
 /// The FLOW 8 only listens, so every control shows what Music Hub last sent ("—" = never sent).
 /// This is the page of the FLOW 8 module; it holds the mixer's port open only while the module is on.
 /// </summary>
-internal sealed class Flow8Panel : UserControl
+internal sealed partial class Flow8Panel : UserControl
 {
     private static readonly Color InputColor = Color.FromArgb(79, 140, 255);
     private static readonly Color MainColor = Color.FromArgb(240, 150, 60);
@@ -46,6 +46,7 @@ internal sealed class Flow8Panel : UserControl
         top.Controls.Add(sendAll);
         top.Controls.Add(_status);
 
+        var syncBar = BuildSyncBar();
         var tabs = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 38, Padding = new Padding(10, 4, 10, 0), WrapContents = false };
         var hint = new Label
         {
@@ -53,14 +54,15 @@ internal sealed class Flow8Panel : UserControl
             Height = 40,
             Padding = new Padding(10, 2, 10, 2),
             ForeColor = SystemColors.GrayText,
-            Text = "The FLOW 8 does not report its settings over USB, so the panel shows what Music Hub last sent; \"—\" means "
-                 + "not sent yet. Drag, use the mouse wheel (Shift = faster) or the arrow keys; double-click resets a control. "
-                 + "After loading a snapshot or turning knobs on the mixer, the panel no longer matches it.",
+            Text = "Over USB alone the FLOW 8 doesn't report its settings: the panel shows what Music Hub last sent (\"—\" = not sent yet). "
+                 + "Turn on \"Follow the mixer\" to read them over Bluetooth. Drag, use the mouse wheel (Shift = faster) or the "
+                 + "arrow keys; double-click resets a control.",
         };
 
         Controls.Add(_content);
         Controls.Add(hint);
         Controls.Add(tabs);
+        Controls.Add(syncBar);
         Controls.Add(top);
 
         AddPage(tabs, "Channels", BuildChannels());
@@ -70,6 +72,7 @@ internal sealed class Flow8Panel : UserControl
 
         Theme.Apply(this);
         Theme.StyleButton(sendAll);
+        Theme.StyleButton(_syncNow);
         Theme.StyleButton(_tapButton, FxColor);
         foreach (var (tab, _) in _pages) StyleTab(tab);
 
@@ -96,6 +99,7 @@ internal sealed class Flow8Panel : UserControl
         {
             _engine.HoldOutput(_output, false);
         }
+        UpdateSync();
     }
 
     /// <summary>True when a FLOW 8 port is connected (whether or not the module is on).</summary>
@@ -130,6 +134,7 @@ internal sealed class Flow8Panel : UserControl
         _filling = false;
 
         SelectOutput(wanted);
+        UpdateSync();
     }
 
     private void SelectOutput(string? name)
@@ -272,8 +277,10 @@ internal sealed class Flow8Panel : UserControl
         {
             _engine.Config.Flow8[key] = b.Value;
             Send(Flow8.Cc(channel, cc, b.Value));
+            UserChanged(key, b.Value);
             _save();
         };
+        if (enabled) _setters[key] = v => bar.SetValue(v, known: true);
         parent.Controls.Add(bar);
         return bar;
     }
@@ -307,11 +314,22 @@ internal sealed class Flow8Panel : UserControl
         {
             known = true;
             Paint();
+            if (_applyingFromMixer) return;
             int value = box.Checked ? 127 : 0;
             _engine.Config.Flow8[key] = value;
             Send(Flow8.Cc(channel, cc, value));
+            UserChanged(key, value);
             _save();
         };
+        if (enabled)
+        {
+            _setters[key] = v =>
+            {
+                known = true;
+                box.Checked = v > 0;
+                Paint();
+            };
+        }
         parent.Controls.Add(box);
         return box;
     }
@@ -446,11 +464,13 @@ internal sealed class Flow8Panel : UserControl
             preset.SelectedIndex = _engine.Config.Flow8.TryGetValue(key, out var stored) && stored is >= 1 and <= 16 ? stored : 0;
             preset.SelectedIndexChanged += (_, _) =>
             {
-                if (preset.SelectedIndex < 1) return;
+                if (preset.SelectedIndex < 1 || _applyingFromMixer) return;
                 _engine.Config.Flow8[key] = preset.SelectedIndex;
                 Send(Flow8.FxPreset(s, preset.SelectedIndex));
+                UserChanged(key, preset.SelectedIndex);
                 _save();
             };
+            _setters[key] = v => { if (v is >= 1 and <= 16) preset.SelectedIndex = v; };
             strip.Controls.Add(preset);
 
             Caption(strip, "Parameters", 10, 94, 240);

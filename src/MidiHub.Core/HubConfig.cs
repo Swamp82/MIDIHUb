@@ -53,6 +53,18 @@ public sealed class HubConfig
     /// <summary>The MIDI output the FLOW 8 panel last used.</summary>
     public string? Flow8Output { get; set; }
 
+    /// <summary>
+    /// FLOW 8 Bluetooth sync: ask the mixer for its settings every this many seconds (0 = off),
+    /// so the panel follows knobs turned on the mixer itself.
+    /// </summary>
+    public int Flow8SyncSeconds { get; set; }
+
+    /// <summary>
+    /// FLOW 8 controls whose value read back from the mixer didn't match what was sent, so their position
+    /// in the settings copy is wrong: they are no longer updated from the mixer.
+    /// </summary>
+    public HashSet<string> Flow8SyncSkip { get; set; } = new();
+
     /// <summary>Which modules are switched on, by <see cref="ModuleInfo.Id"/>. Missing = the module's default.</summary>
     public Dictionary<string, bool> Modules { get; set; } = new();
 
@@ -101,6 +113,8 @@ public sealed class HubConfig
         config.Styles ??= new();
         config.Flow8 ??= new();
         config.Modules ??= new();
+        config.Flow8SyncSkip ??= new();
+        config.Flow8SyncSeconds = Math.Clamp(config.Flow8SyncSeconds, 0, 600);
         config.ModuleWindows ??= new();
         foreach (var key in config.ModuleWindows.Where(kv => kv.Value == null).Select(kv => kv.Key).ToList())
             config.ModuleWindows.Remove(key);

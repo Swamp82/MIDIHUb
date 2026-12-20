@@ -71,8 +71,18 @@ You can also wire a keyboard or controller to the FLOW 8 on the board — but it
 controls (for example CC 7 = fader), so use a route filter or channel mapping. The board's "Reset volume & controllers"
 command is hidden for the FLOW 8, because it would set every fader to maximum.
 
-Bluetooth: the FLOW 8's Bluetooth control uses Behringer's own app protocol, not Bluetooth MIDI, so it is not supported
-yet; use USB.
+**Follow the mixer (Bluetooth, experimental).** Over USB the FLOW 8 never reports its settings, so knobs turned on
+the mixer itself don't show in the panel. Choose *Follow the mixer: every 2 seconds* (or slower) at the top of the
+FLOW 8 page: Music Hub connects to the mixer over Bluetooth, asks it for a copy of all its settings, and the copy
+arrives over the USB cable. The panel then moves to match, about 1–2 seconds behind the mixer (the mixer has no way
+to announce a change as it happens). Needs Windows 10 1809 or newer with Bluetooth, and the FLOW 8 connected by
+**both** USB and Bluetooth; close the FLOW app on your phone, which can hold the Bluetooth link.
+
+This uses an unofficial protocol: the Bluetooth commands and the layout of the settings copy were worked out by the
+[flow-8-midi](https://github.com/abelroes/flow-8-midi) project (Music Hub uses those facts, not its code). Some
+positions in the copy may be wrong, so Music Hub checks itself: after you move a control on the panel, the next copy
+must show that value; a control that doesn't match twice is no longer updated from the mixer
+(`flow8SyncSkip` in `config.json`). A FLOW 8 firmware update could change the protocol.
 
 ## Good to know
 
