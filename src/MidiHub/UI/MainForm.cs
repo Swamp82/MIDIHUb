@@ -86,6 +86,7 @@ public sealed class MainForm : Form
         _canvas.AddRouteRequested += (i, o) => AddRoute(i, o);
         _canvas.RenameRequested += RenameDevice;
         _canvas.TestNoteRequested += SendTestNote;
+        _canvas.Flow8Requested += OpenFlow8;
         _canvas.ResetControllersRequested += output =>
         {
             var error = _engine.ResetControllers(output);
@@ -152,6 +153,8 @@ public sealed class MainForm : Form
             ApplyAndRefresh();
         });
         devices.DropDownItems.Add(_openAllInputsItem);
+        devices.DropDownItems.Add(new ToolStripSeparator());
+        devices.DropDownItems.Add("Behringer &FLOW 8 mixer…", null, (_, _) => OpenFlow8(null));
 
         var options = new ToolStripMenuItem("&Options");
         _trayItem = new ToolStripMenuItem("&Minimize to notification area", null, (_, _) =>
@@ -540,6 +543,25 @@ public sealed class MainForm : Form
         if (counts != _lastDeviceCounts) CheckDevices();
     }
 
+    private Flow8Form? _flow8;
+
+    /// <summary>Shows the FLOW 8 remote-control window (one at a time).</summary>
+    private void OpenFlow8(string? output)
+    {
+        if (_flow8 == null || _flow8.IsDisposed)
+        {
+            if (output != null) _engine.Config.Flow8Output = output;
+            _flow8 = new Flow8Form(_engine, MarkDirty);
+            _flow8.FormClosed += (_, _) => { _flow8 = null; SaveConfig(); };
+            _flow8.Show(this);
+        }
+        else
+        {
+            if (_flow8.WindowState == FormWindowState.Minimized) _flow8.WindowState = FormWindowState.Normal;
+            _flow8.Activate();
+        }
+    }
+
     private void CheckDevices(bool force = false)
     {
         _lastDeviceCounts = (Midi.WinMM.midiInGetNumDevs(), Midi.WinMM.midiOutGetNumDevs());
@@ -551,6 +573,7 @@ public sealed class MainForm : Form
             foreach (var k in added) _newDevices.Add(k);
 
             RefreshAll();
+            _flow8?.DevicesChanged();
             SetStatus(changed ? "MIDI devices changed — reconnected routes." : "Devices rescanned.");
             ReportDeviceErrors();
 

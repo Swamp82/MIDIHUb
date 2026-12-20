@@ -44,6 +44,15 @@ public sealed class HubConfig
 
     public bool HideClockInMonitor { get; set; } = true;
 
+    /// <summary>
+    /// FLOW 8 panel: the values last sent to the mixer (the mixer cannot report them), keyed by
+    /// "cc:channel:number" or "pc:channel". Lets the panel reopen as you left it.
+    /// </summary>
+    public Dictionary<string, int> Flow8 { get; set; } = new();
+
+    /// <summary>The MIDI output the FLOW 8 panel last used.</summary>
+    public string? Flow8Output { get; set; }
+
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         WriteIndented = true,
@@ -70,6 +79,7 @@ public sealed class HubConfig
         }
         config.Board ??= new();
         config.Styles ??= new();
+        config.Flow8 ??= new();
         foreach (var style in config.Styles.Values.Where(s => s != null))
         {
             // Ignore hand-edited colours that are not "#RRGGBB" rather than failing later while drawing.

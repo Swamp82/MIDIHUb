@@ -46,6 +46,27 @@ Windows 10 or 11, 64-bit.
 
 Windows SmartScreen may warn about an unsigned app the first time: *More info → Run anyway*.
 
+## Behringer FLOW 8 mixer
+
+Connect the FLOW 8 to the PC by USB; it appears as a MIDI port. Open **Devices → Behringer FLOW 8 mixer…**
+(or right-click the FLOW 8 block on the board → **Open FLOW 8 mixer…**) to control it from the PC:
+
+- **Channels**: gain, low cut, compressor, 48 V (Ch 1–2), 4-band EQ, pan/balance, sends to Monitor 1/2 and FX 1/2,
+  mute, solo and level for Ch 1–4, 5/6, 7/8 and USB/BT.
+- **Main & monitors**: level, limiter, 9-band EQ (and balance on Main); FX 1/2 return levels.
+- **Effects & snapshots**: FX preset 1–16 and its two parameters, mute all FX, tap tempo, load snapshot 1–15, reset mixer.
+
+The FLOW 8 only *receives* over USB MIDI: it never reports its settings. The panel therefore shows what MIDI Hub last
+sent ("—" = not sent yet) and remembers it between sessions; **Send all to mixer…** pushes those values again.
+Built from Behringer's published MIDI implementation (FLOW 8 quick start guide).
+
+You can also wire a keyboard or controller to the FLOW 8 on the board — but its CC 1–19 on channels 1–16 move mixer
+controls (for example CC 7 = fader), so use a route filter or channel mapping. The board's "Reset volume & controllers"
+command is hidden for the FLOW 8, because it would set every fader to maximum.
+
+Bluetooth: the FLOW 8's Bluetooth control uses Behringer's own app protocol, not Bluetooth MIDI, so it is not supported
+yet; use USB.
+
 ## Good to know
 
 - **One program per MIDI port.** Classic Windows MIDI drivers let only one program open a port at a

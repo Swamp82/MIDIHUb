@@ -30,6 +30,7 @@ public sealed class HubEngine : IDisposable
     private readonly Dictionary<string, MidiInputPort> _inputs = new();
     private readonly Dictionary<string, MidiOutputPort> _outputs = new();
     private readonly Dictionary<string, string> _errors = new();
+    private readonly HashSet<string> _heldOutputs = new();
     private readonly ConcurrentQueue<MonitorEvent> _monitor = new();
     private int _monitorCount;
 
@@ -94,6 +95,7 @@ public sealed class HubEngine : IDisposable
     {
         var enabled = Config.Routes.Where(r => r.Enabled).ToList();
         var neededOutputs = enabled.Select(r => r.Output).ToHashSet();
+        neededOutputs.UnionWith(_heldOutputs);
         var neededInputs = Config.OpenAllInputs
             ? AvailableInputs.Select(d => d.Name).ToHashSet()
             : enabled.Select(r => r.Input).ToHashSet();
@@ -203,6 +205,32 @@ public sealed class HubEngine : IDisposable
                 port.SendShort(0xB0 | ch | (11 << 8) | (127 << 16));
             }
         }, null);
+
+    /// <summary>
+    /// Keeps an output open even when no route uses it (for a control panel such as the FLOW 8 mixer),
+    /// or lets it close again. A route to the same output shares the one open port.
+    /// </summary>
+    public void HoldOutput(string? output, bool hold)
+    {
+        if (output == null) return;
+        bool changed = hold ? _heldOutputs.Add(output) : _heldOutputs.Remove(output);
+        if (changed) Apply();
+    }
+
+    /// <summary>
+    /// Sends short messages to an output: through the open port if a route or <see cref="HoldOutput"/>
+    /// keeps it open, otherwise by opening it briefly. Returns null on success, otherwise what went wrong.
+    /// </summary>
+    public string? Send(string output, params int[] messages)
+    {
+        if (_outputs.TryGetValue(output, out var port))
+        {
+            foreach (var m in messages) port.SendShort(m);
+            return port.LastError;
+        }
+        if (_errors.TryGetValue("out:" + output, out var error)) return error;
+        return WithOutput(output, p => { foreach (var m in messages) p.SendShort(m); }, null);
+    }
 
     /// <summary>
     /// Runs <paramref name="now"/> on an output (opening it briefly if no route uses it),

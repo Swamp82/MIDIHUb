@@ -82,6 +82,8 @@ public sealed class PatchCanvas : Control
     public event Action<string>? RenameRequested;
     public event Action<string, int>? TestNoteRequested;
     public event Action<string>? ResetControllersRequested;
+    /// <summary>Open the FLOW 8 panel (with the output to use, or null to pick it automatically).</summary>
+    public event Action<string?>? Flow8Requested;
     public event Action<string>? StyleRequested;
 
     public PatchCanvas(HubEngine engine)
@@ -874,7 +876,17 @@ public sealed class PatchCanvas : Control
                 onChannel.DropDownItems.Add($"Channel {c}", null, (_, _) => TestNoteRequested?.Invoke(node.Device, c));
             }
             menu.Items.Add(onChannel);
-            menu.Items.Add("Reset volume && controllers (all channels)", null, (_, _) => ResetControllersRequested?.Invoke(node.Device));
+            // On a FLOW 8, CC 7/11 are faders and compressors: "reset" would set them all to maximum.
+            if (!Core.Flow8.IsFlow8(node.Device))
+                menu.Items.Add("Reset volume && controllers (all channels)", null, (_, _) => ResetControllersRequested?.Invoke(node.Device));
+        }
+        if (Core.Flow8.IsFlow8(node.Device))
+        {
+            menu.Items.Add(new ToolStripSeparator());
+            menu.Items.Add(new ToolStripMenuItem("Open FLOW 8 mixer…", null, (_, _) => Flow8Requested?.Invoke(node.IsInput ? null : node.Device))
+            {
+                Font = new Font(Font, FontStyle.Bold),
+            });
         }
 
         var others = _nodes.Where(n => n.IsInput != node.IsInput).ToList();
