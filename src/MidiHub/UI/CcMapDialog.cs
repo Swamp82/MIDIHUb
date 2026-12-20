@@ -96,7 +96,7 @@ internal sealed class CcMapDialog : Form
         _outMax.Value = map.OutMax;
         _invert.Checked = map.Invert;
         _note.Text = "Tip: the control still does its usual job on wires from that device. "
-                   + "Remove its wire, or untick "Control change" in the wire's settings, if it shouldn't.";
+                   + "Remove its wire, or untick \"Control change\" in the wire's settings, if it shouldn't.";
 
         _learn.Click += (_, _) =>
         {

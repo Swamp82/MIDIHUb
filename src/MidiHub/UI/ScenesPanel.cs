@@ -297,8 +297,8 @@ internal sealed class ScenesPanel : UserControl, IModulePage
         menu.Items.Add(new ToolStripSeparator());
 
         int index = Settings.List.IndexOf(scene);
-        menu.Items.Add(new ToolStripMenuItem("Move left", null, (_, _) => Move(scene, -1)) { Enabled = index > 0 });
-        menu.Items.Add(new ToolStripMenuItem("Move right", null, (_, _) => Move(scene, +1)) { Enabled = index < Settings.List.Count - 1 });
+        menu.Items.Add(new ToolStripMenuItem("Move left", null, (_, _) => MoveScene(scene, -1)) { Enabled = index > 0 });
+        menu.Items.Add(new ToolStripMenuItem("Move right", null, (_, _) => MoveScene(scene, +1)) { Enabled = index < Settings.List.Count - 1 });
         menu.Items.Add("Delete…", null, (_, _) =>
         {
             if (MessageBox.Show(this, $"Delete the scene \"{scene.Name}\"? The current wires stay as they are.", "Delete scene",
@@ -325,7 +325,7 @@ internal sealed class ScenesPanel : UserControl, IModulePage
         Rebuild();
     }
 
-    private void Move(Scene scene, int by)
+    private void MoveScene(Scene scene, int by)
     {
         int index = Settings.List.IndexOf(scene), to = index + by;
         if (index < 0 || to < 0 || to >= Settings.List.Count) return;
