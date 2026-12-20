@@ -28,7 +28,7 @@ jobs:
       - name: Test
         run: dotnet test tests/MidiHub.Core.Tests -c Release
 
-      - name: Publish MidiHub.exe (self-contained, single file)
+      - name: Publish MusicHub.exe (self-contained, single file)
         run: >
           dotnet publish src/MidiHub/MidiHub.csproj -c Release -r win-x64 --self-contained true
           -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
@@ -36,12 +36,12 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: MidiHub-win-x64
-          path: publish/MidiHub.exe
+          name: MusicHub-win-x64
+          path: publish/MusicHub.exe
 
       - name: Zip for release
         if: startsWith(github.ref, 'refs/tags/v') || inputs.release != ''
-        run: Compress-Archive -Path publish/MidiHub.exe -DestinationPath MidiHub-win-x64.zip
+        run: Compress-Archive -Path publish/MusicHub.exe -DestinationPath MusicHub-win-x64.zip
 
       - name: GitHub release
         if: startsWith(github.ref, 'refs/tags/v') || inputs.release != ''
@@ -49,7 +49,7 @@ jobs:
         with:
           # From "Run workflow": creates the tag on the commit that was built.
           tag_name: ${{ inputs.release || github.ref_name }}
-          name: MIDI Hub ${{ inputs.release || github.ref_name }}
+          name: Music Hub ${{ inputs.release || github.ref_name }}
           target_commitish: ${{ github.sha }}
           generate_release_notes: true
-          files: MidiHub-win-x64.zip
+          files: MusicHub-win-x64.zip

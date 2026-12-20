@@ -50,6 +50,9 @@ public sealed class HubEngine : IDisposable
     /// <summary>Set by the route editor's "Learn" buttons: gets (input name, note) for every note-on.</summary>
     public volatile Action<string, int>? NoteLearner;
 
+    /// <summary>False while the MIDI routing module is switched off: no routes run and no inputs are opened.</summary>
+    public bool RoutingEnabled { get; set; } = true;
+
     public int ActiveRouteCount => _router.ActiveRouteCount;
     public bool IsRouteActive(Guid id) => _router.IsActive(id);
 
@@ -81,7 +84,7 @@ public sealed class HubEngine : IDisposable
         if (goneOutputs.Count > 0)
         {
             // Take them out of the routing table before closing them.
-            _router.Update(Config.Routes, ResolveOutput, n => _inputs.ContainsKey(n));
+            _router.Update(RoutingEnabled ? Config.Routes : new List<Route>(), ResolveOutput, n => _inputs.ContainsKey(n));
             foreach (var (_, port) in goneOutputs) port.Dispose();
         }
 
@@ -93,10 +96,11 @@ public sealed class HubEngine : IDisposable
     /// <summary>Opens the devices the current routes need, closes the ones they no longer need, and updates routing.</summary>
     public void Apply()
     {
-        var enabled = Config.Routes.Where(r => r.Enabled).ToList();
+        var routes = RoutingEnabled ? Config.Routes : new List<Route>();
+        var enabled = routes.Where(r => r.Enabled).ToList();
         var neededOutputs = enabled.Select(r => r.Output).ToHashSet();
         neededOutputs.UnionWith(_heldOutputs);
-        var neededInputs = Config.OpenAllInputs
+        var neededInputs = Config.OpenAllInputs && RoutingEnabled
             ? AvailableInputs.Select(d => d.Name).ToHashSet()
             : enabled.Select(r => r.Input).ToHashSet();
 
@@ -138,7 +142,8 @@ public sealed class HubEngine : IDisposable
             }
         }
 
-        _router.Update(Config.Routes, ResolveOutput, n => _inputs.ContainsKey(n));
+        if (!RoutingEnabled) _router.ReleaseAllNotes(); // no notes left hanging when routing stops
+        _router.Update(routes, ResolveOutput, n => _inputs.ContainsKey(n));
 
         foreach (var name in _inputs.Keys.Where(n => !neededInputs.Contains(n)).ToList())
         {

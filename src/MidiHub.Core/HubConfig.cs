@@ -53,6 +53,26 @@ public sealed class HubConfig
     /// <summary>The MIDI output the FLOW 8 panel last used.</summary>
     public string? Flow8Output { get; set; }
 
+    /// <summary>Which modules are switched on, by <see cref="ModuleInfo.Id"/>. Missing = the module's default.</summary>
+    public Dictionary<string, bool> Modules { get; set; } = new();
+
+    /// <summary>The module page shown last.</summary>
+    public string? ActiveModule { get; set; }
+
+    /// <summary>
+    /// Modules shown in their own window (e.g. on a second screen), with where that window was.
+    /// A module not listed here is shown inside the main window.
+    /// </summary>
+    public Dictionary<string, WindowPlacement> ModuleWindows { get; set; } = new();
+
+    /// <summary>Where the main window was, so it reopens on the same screen.</summary>
+    public WindowPlacement? MainWindow { get; set; }
+
+    public bool IsModuleOn(string id) =>
+        Modules.TryGetValue(id, out var on) ? on : HubModules.Find(id)?.OnByDefault ?? false;
+
+    public void SetModule(string id, bool on) => Modules[id] = on;
+
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         WriteIndented = true,
@@ -80,6 +100,13 @@ public sealed class HubConfig
         config.Board ??= new();
         config.Styles ??= new();
         config.Flow8 ??= new();
+        config.Modules ??= new();
+        config.ModuleWindows ??= new();
+        foreach (var key in config.ModuleWindows.Where(kv => kv.Value == null).Select(kv => kv.Key).ToList())
+            config.ModuleWindows.Remove(key);
+        // Anyone who already used the FLOW 8 panel keeps it after the update.
+        if (!config.Modules.ContainsKey(HubModules.Flow8) && (config.Flow8.Count > 0 || config.Flow8Output != null))
+            config.Modules[HubModules.Flow8] = true;
         foreach (var style in config.Styles.Values.Where(s => s != null))
         {
             // Ignore hand-edited colours that are not "#RRGGBB" rather than failing later while drawing.
@@ -286,4 +313,14 @@ public static class DeviceNaming
         }
         return result;
     }
+}
+
+/// <summary>A window's position and size in screen pixels.</summary>
+public sealed class WindowPlacement
+{
+    public int X { get; set; }
+    public int Y { get; set; }
+    public int Width { get; set; }
+    public int Height { get; set; }
+    public bool Maximized { get; set; }
 }

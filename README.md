@@ -1,8 +1,15 @@
-# MIDI Hub
+# Music Hub
 
-A Windows app that turns your PC into a **MIDI hub**: connect several USB-MIDI keyboards (or
-any MIDI gear through USB-MIDI adapter cables) and route, merge and split MIDI between them on a
-drag-and-drop **patch board**.
+A modular Windows app for your music gear. Switch modules on in **Options → Settings & modules…**:
+
+| Module | What it does |
+|---|---|
+| **MIDI routing** (on by default) | Connect several USB-MIDI keyboards (or any MIDI gear through USB-MIDI adapter cables) and route, merge and split MIDI between them on a drag-and-drop **patch board**. |
+| **Behringer FLOW 8** | Control a FLOW 8 mixer over USB from the PC (see below). |
+
+Each module has a button in the sidebar. The **⧉** button next to it opens the module in its own window, so with two
+screens you can, for example, keep the patch board on one and the FLOW 8 mixer on the other. Windows reopen where you
+left them. More modules can be added later (see `HubModules.cs`).
 
 Example: three keyboards on USB plus two synths on USB-MIDI adapters. Keyboard 1 and 2 play the
 Nord on different channels, and keyboard 3 is split, with its lower half going to the Nord and its
@@ -35,12 +42,12 @@ upper half, an octave up, going to the Minilogue.
 - **Nicknames** for devices. This matters when three identical adapters all show up as
   "USB MIDI Interface", "… (2)" and "… (3)".
 - Presets (File → Save/Open preset). Everything is saved automatically to
-  `%APPDATA%\MIDI Hub\config.json`.
+  `%APPDATA%\Music Hub\config.json`.
 - Runs in the notification area, can start with Windows, and only one copy runs at a time.
 
 ## Download / run
 
-Grab `MidiHub.exe` from the **Actions** tab (latest *Build* run → *MidiHub-win-x64* artifact) or
+Grab `MusicHub.exe` from the **Actions** tab (latest *Build* run → *MusicHub-win-x64* artifact) or
 from **Releases**. It is a single self-contained file: no installer and no .NET install needed.
 Windows 10 or 11, 64-bit.
 
@@ -48,7 +55,7 @@ Windows SmartScreen may warn about an unsigned app the first time: *More info �
 
 ## Behringer FLOW 8 mixer
 
-Connect the FLOW 8 to the PC by USB; it appears as a MIDI port. Open **Devices → Behringer FLOW 8 mixer…**
+Connect the FLOW 8 to the PC by USB; it appears as a MIDI port. Switch on the **Behringer FLOW 8** module (**Options → Settings & modules…**), then open it from the sidebar
 (or right-click the FLOW 8 block on the board → **Open FLOW 8 mixer…**) to control it from the PC:
 
 - **Channels**: gain, low cut, compressor, 48 V (Ch 1–2), 4-band EQ, pan/balance, sends to Monitor 1/2 and FX 1/2,
@@ -56,7 +63,7 @@ Connect the FLOW 8 to the PC by USB; it appears as a MIDI port. Open **Devices �
 - **Main & monitors**: level, limiter, 9-band EQ (and balance on Main); FX 1/2 return levels.
 - **Effects & snapshots**: FX preset 1–16 and its two parameters, mute all FX, tap tempo, load snapshot 1–15, reset mixer.
 
-The FLOW 8 only *receives* over USB MIDI: it never reports its settings. The panel therefore shows what MIDI Hub last
+The FLOW 8 only *receives* over USB MIDI: it never reports its settings. The panel therefore shows what Music Hub last
 sent ("—" = not sent yet) and remembers it between sessions; **Send all to mixer…** pushes those values again.
 Built from Behringer's published MIDI implementation (FLOW 8 quick start guide).
 
@@ -71,7 +78,7 @@ yet; use USB.
 
 - **One program per MIDI port.** Classic Windows MIDI drivers let only one program open a port at a
   time. A device marked *busy* is open in another program, usually a DAW. Close it and press F5.
-  Turn off *Devices → Listen to all inputs* so MIDI Hub only opens the ports it actually routes.
+  Turn off *Devices → Listen to all inputs* so Music Hub only opens the ports it actually routes.
 - **Sending into a DAW on the same PC.** Install a virtual MIDI cable such as
   [loopMIDI](https://www.tobias-erichsen.de/software/loopmidi.html). It appears as an output here
   and as an input in your DAW.

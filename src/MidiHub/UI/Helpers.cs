@@ -41,16 +41,33 @@ internal static class InputDialog
     }
 }
 
-/// <summary>Adds or removes MIDI Hub from the current user's "Run at sign-in" list.</summary>
+/// <summary>Adds or removes Music Hub from the current user's "Run at sign-in" list.</summary>
 internal static class StartupRegistration
 {
     private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
-    private const string ValueName = "MIDI Hub";
+    private const string ValueName = "Music Hub";
+    private const string OldValueName = "MIDI Hub";
 
     public static bool IsEnabled()
     {
         using var key = Registry.CurrentUser.OpenSubKey(RunKey);
         return key?.GetValue(ValueName) is string;
+    }
+
+    /// <summary>If the old "MIDI Hub" entry is there, replace it with one for this program.</summary>
+    public static void MigrateOldEntry()
+    {
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(RunKey, writable: true);
+            if (key?.GetValue(OldValueName) is not string) return;
+            key.DeleteValue(OldValueName, throwOnMissingValue: false);
+            Set(true);
+        }
+        catch
+        {
+            // Not important enough to stop the app starting.
+        }
     }
 
     public static void Set(bool enabled)

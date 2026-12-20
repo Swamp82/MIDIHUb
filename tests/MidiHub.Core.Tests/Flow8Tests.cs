@@ -94,6 +94,6 @@ public class Flow8Tests
         var loaded = HubConfig.FromJson(config.ToJson());
         Assert.Equal(99, loaded.Flow8["cc:0:7"]);
         Assert.Equal("FLOW 8", loaded.Flow8Output);
-        Assert.NotNull(HubConfig.FromJson("{\"Flow8\":null}").Flow8);
+        Assert.NotNull(HubConfig.FromJson("{\"flow8\":null}").Flow8);
     }
 }

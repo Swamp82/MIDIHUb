@@ -1,0 +1,22 @@
+namespace MidiHub.Core;
+
+/// <summary>A feature of Music Hub that can be switched on or off in Settings.</summary>
+/// <param name="Id">Stable key in config.json; never rename one that has shipped.</param>
+public sealed record ModuleInfo(string Id, string Name, string Description, bool OnByDefault);
+
+/// <summary>The modules Music Hub knows about. Add new ones here (and give them a page in the UI).</summary>
+public static class HubModules
+{
+    public const string Midi = "midi";
+    public const string Flow8 = "flow8";
+
+    public static readonly IReadOnlyList<ModuleInfo> All = new[]
+    {
+        new ModuleInfo(Midi, "MIDI routing",
+            "Connect keyboards, synths and USB-MIDI adapters on a patch board: routing, splits, transpose, monitor.", true),
+        new ModuleInfo(Flow8, "Behringer FLOW 8",
+            "Control a FLOW 8 mixer connected by USB: faders, EQ, sends, effects and snapshots.", false),
+    };
+
+    public static ModuleInfo? Find(string? id) => All.FirstOrDefault(m => m.Id == id);
+}

@@ -4,7 +4,7 @@ using MidiHub.Midi;
 
 namespace MidiHub.UI;
 
-public sealed class MainForm : Form
+public sealed partial class MainForm : Form
 {
     private const int WM_DEVICECHANGE = 0x0219;
     private const int MonitorMaxLines = 1500;
@@ -36,9 +36,6 @@ public sealed class MainForm : Form
     private readonly System.Windows.Forms.Timer _saveDebounce = new() { Interval = 600 };
 
     private ToolStripMenuItem _openAllInputsItem = null!;
-    private ToolStripMenuItem _trayItem = null!;
-    private ToolStripMenuItem _startMinItem = null!;
-    private ToolStripMenuItem _startupItem = null!;
 
     private List<string> _matrixInputs = new();
     private List<string> _matrixOutputs = new();
@@ -58,7 +55,7 @@ public sealed class MainForm : Form
         _configPath = configPath;
         _startMinimized = startMinimized;
 
-        Text = "MIDI Hub";
+        Text = "Music Hub";
         Icon = AppIcon.Load();
         AutoScaleMode = AutoScaleMode.Dpi;
         Font = SystemFonts.MessageBoxFont ?? Font;
@@ -107,11 +104,15 @@ public sealed class MainForm : Form
         Load += (_, _) => OnLoaded();
         Resize += (_, _) =>
         {
-            if (WindowState == FormWindowState.Minimized && _engine.Config.MinimizeToTray) HideToTray();
+            if (WindowState == FormWindowState.Minimized && _engine.Config.MinimizeToTray) HideToTray(withWindows: false);
         };
         FormClosing += OnClosing;
+        Move += (_, _) => RememberMainWindow();
+        ResizeEnd += (_, _) => { RememberMainWindow(); _saveDebounce.Stop(); _saveDebounce.Start(); };
+        RestoreMainWindow();
         KeyDown += (_, e) =>
         {
+            if (e.Control && e.KeyCode == Keys.Oemcomma) { ShowSettings(); e.Handled = true; }
             if (e.KeyCode == Keys.F5) { CheckDevices(force: true); e.Handled = true; }
             if (e.KeyCode == Keys.Pause || (e.Control && e.KeyCode == Keys.P)) { DoPanic(); e.Handled = true; }
         };
@@ -131,7 +132,7 @@ public sealed class MainForm : Form
         file.DropDownItems.Add(new ToolStripSeparator());
         file.DropDownItems.Add("E&xit", null, (_, _) => ExitApp());
 
-        var routes = new ToolStripMenuItem("&Routes");
+        var routes = _routesMenu = new ToolStripMenuItem("&Routes");
         routes.DropDownItems.Add("&Add route…", null, (_, _) => AddRoute(null, null));
         routes.DropDownItems.Add("Connect &every input to every output", null, (_, _) => ConnectAll());
         routes.DropDownItems.Add("&Remove all routes…", null, (_, _) => RemoveAllRoutes());
@@ -157,38 +158,17 @@ public sealed class MainForm : Form
         devices.DropDownItems.Add("Behringer &FLOW 8 mixer…", null, (_, _) => OpenFlow8(null));
 
         var options = new ToolStripMenuItem("&Options");
-        _trayItem = new ToolStripMenuItem("&Minimize to notification area", null, (_, _) =>
+        options.DropDownItems.Add(new ToolStripMenuItem("&Settings && modules…", null, (_, _) => ShowSettings())
         {
-            _engine.Config.MinimizeToTray = !_engine.Config.MinimizeToTray;
-            _trayItem.Checked = _engine.Config.MinimizeToTray;
-            MarkDirty();
+            ShortcutKeyDisplayString = "Ctrl+,",
         });
-        _startMinItem = new ToolStripMenuItem("Start &minimized", null, (_, _) =>
-        {
-            _engine.Config.StartMinimized = !_engine.Config.StartMinimized;
-            _startMinItem.Checked = _engine.Config.StartMinimized;
-            MarkDirty();
-        });
-        _startupItem = new ToolStripMenuItem("Start with &Windows", null, (_, _) =>
-        {
-            try
-            {
-                StartupRegistration.Set(!StartupRegistration.IsEnabled());
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show(this, ex.Message, "Start with Windows", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            }
-            _startupItem.Checked = StartupRegistration.IsEnabled();
-        });
-        options.DropDownItems.AddRange(new ToolStripItem[] { _trayItem, _startMinItem, _startupItem });
 
         var help = new ToolStripMenuItem("&Help");
         help.DropDownItems.Add("&How to use", null, (_, _) => ShowHelp());
         help.DropDownItems.Add("&About", null, (_, _) => MessageBox.Show(this,
-            $"MIDI Hub {Application.ProductVersion}\n\nRoutes, merges and splits MIDI between USB-MIDI keyboards, " +
-            "USB-MIDI adapters and any other MIDI port Windows knows about.",
-            "About MIDI Hub", MessageBoxButtons.OK, MessageBoxIcon.Information));
+            $"Music Hub {Application.ProductVersion}\n\nModules:\n" +
+            string.Join("\n", HubModules.All.Select(m => $"•  {m.Name}: {m.Description}")),
+            "About Music Hub", MessageBoxButtons.OK, MessageBoxIcon.Information));
 
         menu.Items.AddRange(new ToolStripItem[] { file, routes, devices, options, help });
         MainMenuStrip = menu;
@@ -412,11 +392,18 @@ public sealed class MainForm : Form
         statusStrip.Items.Add(_status);
         statusStrip.Items.Add(_counts);
 
-        Controls.Add(mainSplit);
-        Controls.Add(toolbar);
-        Controls.Add(statusStrip);
+        // The MIDI routing module's page: toolbar, board/matrix and monitor.
+        var midiPage = new Panel { BackColor = Theme.Background };
+        midiPage.Controls.Add(mainSplit);
+        midiPage.Controls.Add(toolbar);
         mainSplit.BringToFront();
-        MainMenuStrip?.SendToBack(); // menu bar above the toolbar
+        BuildModules(midiPage);
+
+        Controls.Add(_pageHost);
+        Controls.Add(_nav);
+        Controls.Add(statusStrip);
+        _pageHost.BringToFront();
+        MainMenuStrip?.SendToBack(); // menu bar across the top
 
         Shown += (_, _) =>
         {
@@ -456,9 +443,9 @@ public sealed class MainForm : Form
     private void BuildTray()
     {
         _tray.Icon = Icon;
-        _tray.Text = "MIDI Hub";
+        _tray.Text = "Music Hub";
         var menu = new ContextMenuStrip();
-        menu.Items.Add("Show MIDI Hub", null, (_, _) => ShowFromTray());
+        menu.Items.Add("Show Music Hub", null, (_, _) => ShowFromTray());
         menu.Items.Add("Panic (all notes off)", null, (_, _) => DoPanic());
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Exit", null, (_, _) => ExitApp());
@@ -472,9 +459,6 @@ public sealed class MainForm : Form
     private void OnLoaded()
     {
         _openAllInputsItem.Checked = _engine.Config.OpenAllInputs;
-        _trayItem.Checked = _engine.Config.MinimizeToTray;
-        _startMinItem.Checked = _engine.Config.StartMinimized;
-        _startupItem.Checked = StartupRegistration.IsEnabled();
         _monitorHideClock.Checked = _engine.Config.HideClockInMonitor;
 
         _engine.RefreshDevices();
@@ -482,14 +466,16 @@ public sealed class MainForm : Form
         _lastDeviceCounts = (Midi.WinMM.midiInGetNumDevs(), Midi.WinMM.midiOutGetNumDevs());
         foreach (var k in CurrentDeviceKeys()) _knownDevices.Add(k);
         RefreshAll();
+        ApplyModules();
         ReportDeviceErrors();
+        SuggestModulesForDevices();
 
         _uiTimer.Start();
         _devicePoll.Start();
 
         if (_startMinimized || _engine.Config.StartMinimized)
         {
-            if (_engine.Config.MinimizeToTray) BeginInvoke(HideToTray);
+            if (_engine.Config.MinimizeToTray) BeginInvoke(() => HideToTray(withWindows: true));
             else WindowState = FormWindowState.Minimized;
         }
     }
@@ -500,6 +486,8 @@ public sealed class MainForm : Form
         _uiTimer.Stop();
         _devicePoll.Stop();
         _deviceDebounce.Stop();
+        RememberMainWindow();
+        CloseAllModuleWindows();
         SaveConfig();
         _tray.Visible = false;
         _engine.Dispose();
@@ -511,15 +499,18 @@ public sealed class MainForm : Form
         Close();
     }
 
-    private void HideToTray()
+    /// <param name="withWindows">Also hide modules that are in their own window (not when only the main window is minimized).</param>
+    private void HideToTray(bool withWindows)
     {
         Hide();
-        _tray.ShowBalloonTip(2000, "MIDI Hub", "Still routing MIDI. Double-click this icon to open.", ToolTipIcon.Info);
+        if (withWindows) SetModuleWindowsVisible(false);
+        _tray.ShowBalloonTip(2000, "Music Hub", "Still running. Double-click this icon to open.", ToolTipIcon.Info);
     }
 
     private void ShowFromTray()
     {
         Show();
+        SetModuleWindowsVisible(true);
         if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
         Activate();
     }
@@ -543,25 +534,6 @@ public sealed class MainForm : Form
         if (counts != _lastDeviceCounts) CheckDevices();
     }
 
-    private Flow8Form? _flow8;
-
-    /// <summary>Shows the FLOW 8 remote-control window (one at a time).</summary>
-    private void OpenFlow8(string? output)
-    {
-        if (_flow8 == null || _flow8.IsDisposed)
-        {
-            if (output != null) _engine.Config.Flow8Output = output;
-            _flow8 = new Flow8Form(_engine, MarkDirty);
-            _flow8.FormClosed += (_, _) => { _flow8 = null; SaveConfig(); };
-            _flow8.Show(this);
-        }
-        else
-        {
-            if (_flow8.WindowState == FormWindowState.Minimized) _flow8.WindowState = FormWindowState.Normal;
-            _flow8.Activate();
-        }
-    }
-
     private void CheckDevices(bool force = false)
     {
         _lastDeviceCounts = (Midi.WinMM.midiInGetNumDevs(), Midi.WinMM.midiOutGetNumDevs());
@@ -573,7 +545,8 @@ public sealed class MainForm : Form
             foreach (var k in added) _newDevices.Add(k);
 
             RefreshAll();
-            _flow8?.DevicesChanged();
+            _flow8Panel.DevicesChanged();
+            SuggestModulesForDevices();
             SetStatus(changed ? "MIDI devices changed — reconnected routes." : "Devices rescanned.");
             ReportDeviceErrors();
 
@@ -1151,7 +1124,7 @@ public sealed class MainForm : Form
         int total = _engine.Config.Routes.Count;
         _counts.Text = $"Inputs: {_engine.AvailableInputs.Count}   Outputs: {_engine.AvailableOutputs.Count}   " +
                        $"Active routes: {_engine.ActiveRouteCount}/{total}";
-        _tray.Text = Truncate($"MIDI Hub — {_engine.ActiveRouteCount} active route(s)", 63);
+        _tray.Text = Truncate(_engine.RoutingEnabled ? $"Music Hub — {_engine.ActiveRouteCount} active route(s)" : "Music Hub", 63);
     }
 
     private static string Truncate(string s, int max) => s.Length <= max ? s : s[..max];
@@ -1181,7 +1154,7 @@ public sealed class MainForm : Form
     {
         using var dlg = new SaveFileDialog
         {
-            Filter = "MIDI Hub preset (*.midihub.json)|*.midihub.json|JSON (*.json)|*.json",
+            Filter = "Music Hub preset (*.midihub.json)|*.midihub.json|JSON (*.json)|*.json",
             FileName = "My setup.midihub.json",
             InitialDirectory = PresetsFolder(),
         };
@@ -1201,7 +1174,7 @@ public sealed class MainForm : Form
     {
         using var dlg = new OpenFileDialog
         {
-            Filter = "MIDI Hub preset (*.midihub.json;*.json)|*.midihub.json;*.json|All files (*.*)|*.*",
+            Filter = "Music Hub preset (*.midihub.json;*.json)|*.midihub.json;*.json|All files (*.*)|*.*",
             InitialDirectory = PresetsFolder(),
         };
         if (dlg.ShowDialog(this) != DialogResult.OK) return;
@@ -1218,7 +1191,7 @@ public sealed class MainForm : Form
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, "That file could not be read as a MIDI Hub preset.\n\n" + ex.Message,
+            MessageBox.Show(this, "That file could not be read as a Music Hub preset.\n\n" + ex.Message,
                 "Open preset", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
@@ -1252,7 +1225,7 @@ public sealed class MainForm : Form
             "5. Routes are saved automatically. Save presets for different setups (File menu).\n\n" +
             "Tips:\n" +
             "• Windows lets only one program open a MIDI port at a time. If a device shows \"busy\", close the " +
-            "other program (or turn off \"Listen to all inputs\" so MIDI Hub only opens what it routes).\n" +
+            "other program (or turn off \"Listen to all inputs\" so Music Hub only opens what it routes).\n" +
             "• To send the merged MIDI into a DAW on this PC, install a virtual MIDI cable (for example loopMIDI) " +
             "and route to it.\n" +
             "• PANIC (Ctrl+P) silences stuck notes on every output.\n\n" +
@@ -1265,6 +1238,6 @@ public sealed class MainForm : Form
             "Usually only the first one plays the built-in sounds — try the other one.\n" +
             "• Check the instrument's own MIDI settings: MIDI receive on, USB MIDI selected as source, correct receive channel.\n" +
             "• A controller keyboard without built-in sounds can't make sound from MIDI; route it to a synth instead.",
-            "How to use MIDI Hub", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            "How to use Music Hub", MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
 }

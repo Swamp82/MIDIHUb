@@ -5,9 +5,10 @@ namespace MidiHub.UI;
 
 /// <summary>
 /// Remote control for a Behringer FLOW 8 mixer over its USB MIDI port.
-/// The FLOW 8 only listens, so every control shows what MIDI Hub last sent ("—" = never sent).
+/// The FLOW 8 only listens, so every control shows what Music Hub last sent ("—" = never sent).
+/// This is the page of the FLOW 8 module; it holds the mixer's port open only while the module is on.
 /// </summary>
-internal sealed class Flow8Form : Form
+internal sealed class Flow8Panel : UserControl
 {
     private static readonly Color InputColor = Color.FromArgb(79, 140, 255);
     private static readonly Color MainColor = Color.FromArgb(240, 150, 60);
@@ -25,19 +26,17 @@ internal sealed class Flow8Form : Form
     private readonly List<(RadioButton Tab, Control Page)> _pages = new();
     private readonly Button _tapButton = new() { Text = "Tap tempo", Width = 150, Height = 44 };
     private readonly List<DateTime> _taps = new();
+    private const string Title = "FLOW 8 mixer";
     private string? _output;
     private bool _filling;
+    private bool _active;
 
-    public Flow8Form(HubEngine engine, Action save)
+    public Flow8Panel(HubEngine engine, Action save)
     {
         _engine = engine;
         _save = save;
-        Text = "FLOW 8 mixer — MIDI Hub";
-        Icon = AppIcon.Load();
-        StartPosition = FormStartPosition.CenterScreen;
-        Size = new Size(1200, 840);
-        MinimumSize = new Size(700, 500);
-        KeyPreview = true;
+        BackColor = Theme.Background;
+        ForeColor = Theme.Text;
 
         var top = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 44, Padding = new Padding(10, 8, 10, 0), WrapContents = false };
         top.Controls.Add(new Label { Text = "FLOW 8 USB MIDI port:", AutoSize = true, Padding = new Padding(0, 6, 4, 0) });
@@ -54,7 +53,7 @@ internal sealed class Flow8Form : Form
             Height = 40,
             Padding = new Padding(10, 2, 10, 2),
             ForeColor = SystemColors.GrayText,
-            Text = "The FLOW 8 does not report its settings over USB, so the panel shows what MIDI Hub last sent; \"—\" means "
+            Text = "The FLOW 8 does not report its settings over USB, so the panel shows what Music Hub last sent; \"—\" means "
                  + "not sent yet. Drag, use the mouse wheel (Shift = faster) or the arrow keys; double-click resets a control. "
                  + "After loading a snapshot or turning knobs on the mixer, the panel no longer matches it.",
         };
@@ -79,8 +78,34 @@ internal sealed class Flow8Form : Form
             if (_filling) return;
             SelectOutput((_outputBox.SelectedItem as PortItem)?.Name);
         };
-        FormClosed += (_, _) => _engine.HoldOutput(_output, false);
-        DevicesChanged();
+    }
+
+    /// <summary>
+    /// The module was switched on (keep the mixer's port open and pick it) or off (let the port go).
+    /// </summary>
+    public void SetActive(bool active)
+    {
+        if (active == _active) return;
+        _active = active;
+        if (active)
+        {
+            _engine.HoldOutput(_output, true);
+            DevicesChanged();
+        }
+        else
+        {
+            _engine.HoldOutput(_output, false);
+        }
+    }
+
+    /// <summary>True when a FLOW 8 port is connected (whether or not the module is on).</summary>
+    public bool Flow8Connected => _engine.AvailableOutputs.Any(d => Flow8.IsFlow8(d.Name));
+
+    /// <summary>Use this output from now on (e.g. chosen by right-clicking a board block).</summary>
+    public void UseOutput(string output)
+    {
+        _engine.Config.Flow8Output = output;
+        if (_active) DevicesChanged();
     }
 
     // ---- output port -----------------------------------------------------------------------
@@ -109,6 +134,7 @@ internal sealed class Flow8Form : Form
 
     private void SelectOutput(string? name)
     {
+        if (!_active) return;
         if (name != _output)
         {
             _engine.HoldOutput(_output, false);
@@ -152,12 +178,12 @@ internal sealed class Flow8Form : Form
         var stored = _engine.Config.Flow8;
         if (stored.Count == 0)
         {
-            MessageBox.Show(this, "Nothing to send yet: no control on this panel has been set.", Text);
+            MessageBox.Show(this, "Nothing to send yet: no control on this panel has been set.", Title);
             return;
         }
         if (MessageBox.Show(this,
                 $"Send all {stored.Count} values shown on this panel to the mixer?\n\nThis overwrites the mixer's current settings for those controls.",
-                Text, MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
+                Title, MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
 
         var messages = new List<int>();
         foreach (var (key, value) in stored)
@@ -467,7 +493,7 @@ internal sealed class Flow8Form : Form
         reset.Click += (_, _) =>
         {
             if (MessageBox.Show(this, "Reset the whole FLOW 8 to its default settings?\n\nEverything not saved in a snapshot on the mixer is lost.",
-                    Text, MessageBoxButtons.OKCancel, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.OK) return;
+                    Title, MessageBoxButtons.OKCancel, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.OK) return;
             Send(Flow8.ResetMixer());
             if (_status.ForeColor != Theme.Error) SetStatus("Mixer reset. The panel no longer matches the mixer.", error: false);
         };
@@ -488,15 +514,5 @@ internal sealed class Flow8Form : Form
             double seconds = (_taps[^1] - _taps[0]).TotalSeconds / (_taps.Count - 1);
             _tapButton.Text = $"Tap tempo  ({60 / seconds:0} BPM)";
         }
-    }
-
-    protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
-    {
-        if (keyData == Keys.Escape)
-        {
-            Close();
-            return true;
-        }
-        return base.ProcessCmdKey(ref msg, keyData);
     }
 }
