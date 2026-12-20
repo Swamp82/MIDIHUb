@@ -91,6 +91,8 @@ positions in the copy may be wrong, so Music Hub checks itself: after you move a
 must show that value; a control that doesn't match twice is no longer updated from the mixer
 (`flow8SyncSkip` in `config.json`). A FLOW 8 firmware update could change the protocol.
 
+Testing on real hardware: see the checklist in [`docs/TESTING.md`](docs/TESTING.md).
+
 ## Good to know
 
 - **One program per MIDI port.** Classic Windows MIDI drivers let only one program open a port at a
