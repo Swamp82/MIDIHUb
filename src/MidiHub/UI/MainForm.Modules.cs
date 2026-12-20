@@ -18,6 +18,9 @@ public sealed partial class MainForm
     private readonly Panel _noModulesNote = new() { Dock = DockStyle.Fill, BackColor = Theme.Background, Visible = false };
     private string? _poppedOutShown;
     private Flow8Panel _flow8Panel = null!;
+    private Rc5Panel _rc5Panel = null!;
+    private readonly Dictionary<string, IModulePage> _modulePages = new();
+    private bool _rc5HintShown;
     private ToolStripMenuItem _routesMenu = null!;
     private bool _flow8HintShown;
 
@@ -27,6 +30,10 @@ public sealed partial class MainForm
         _flow8Panel = new Flow8Panel(_engine, MarkDirty) { Dock = DockStyle.Fill };
         _pages[HubModules.Midi] = midiPage;
         _pages[HubModules.Flow8] = _flow8Panel;
+        _rc5Panel = new Rc5Panel(_engine, MarkDirty);
+        _pages[HubModules.Rc5] = _rc5Panel;
+        _modulePages[HubModules.Flow8] = _flow8Panel;
+        _modulePages[HubModules.Rc5] = _rc5Panel;
         foreach (var page in _pages.Values)
         {
             page.Dock = DockStyle.Fill;
@@ -125,7 +132,7 @@ public sealed partial class MainForm
             _engine.RoutingEnabled = midiOn;
             _engine.Apply();
         }
-        _flow8Panel.SetActive(config.IsModuleOn(HubModules.Flow8));
+        foreach (var (id, page) in _modulePages) page.SetActive(config.IsModuleOn(id));
 
         _routesMenu.Visible = midiOn;
         _openAllInputsItem.Visible = midiOn;
@@ -277,9 +284,19 @@ public sealed partial class MainForm
     /// <summary>When a FLOW 8 is plugged in but its module is off, say once how to turn it on.</summary>
     private void SuggestModulesForDevices()
     {
+        SuggestRc5Module();
         if (_flow8HintShown || _engine.Config.IsModuleOn(HubModules.Flow8) || !_flow8Panel.Flow8Connected) return;
         _flow8HintShown = true;
         SetStatus("A Behringer FLOW 8 is connected: switch on the FLOW 8 module in Settings to control it from here.");
+    }
+
+    /// <summary>Same for a BOSS RC-5.</summary>
+    private void SuggestRc5Module()
+    {
+        if (_rc5HintShown || _engine.Config.IsModuleOn(HubModules.Rc5)) return;
+        if (!_engine.AvailableOutputs.Any(d => Rc5.IsRc5(d.Name))) return;
+        _rc5HintShown = true;
+        SetStatus("A BOSS RC-5 is connected: switch on the RC-5 module in Settings to control it from here.");
     }
 
     private void ShowSettings()

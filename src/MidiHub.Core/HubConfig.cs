@@ -65,6 +65,9 @@ public sealed class HubConfig
     /// </summary>
     public HashSet<string> Flow8SyncSkip { get; set; } = new();
 
+    /// <summary>BOSS RC-5 module settings.</summary>
+    public Rc5Settings Rc5 { get; set; } = new();
+
     /// <summary>Which modules are switched on, by <see cref="ModuleInfo.Id"/>. Missing = the module's default.</summary>
     public Dictionary<string, bool> Modules { get; set; } = new();
 
@@ -114,6 +117,8 @@ public sealed class HubConfig
         config.Flow8 ??= new();
         config.Modules ??= new();
         config.Flow8SyncSkip ??= new();
+        config.Rc5 ??= new();
+        config.Rc5.Normalize();
         config.Flow8SyncSeconds = Math.Clamp(config.Flow8SyncSeconds, 0, 600);
         config.ModuleWindows ??= new();
         foreach (var key in config.ModuleWindows.Where(kv => kv.Value == null).Select(kv => kv.Key).ToList())
@@ -337,4 +342,43 @@ public sealed class WindowPlacement
     public int Width { get; set; }
     public int Height { get; set; }
     public bool Maximized { get; set; }
+}
+
+public sealed class Rc5Settings
+{
+    public string? Output { get; set; }
+    public string? Input { get; set; }
+
+    /// <summary>The RC-5's RX CTL CH (1–16).</summary>
+    public int Channel { get; set; } = 1;
+
+    /// <summary>Program number sent for memory 1: 0 (usual for Roland) or 1.</summary>
+    public int FirstProgram { get; set; }
+
+    /// <summary>Send CC value 0 when a pad is released (as many footswitch controllers do).</summary>
+    public bool SendRelease { get; set; } = true;
+
+    public int Memory { get; set; } = 1;
+    public double Bpm { get; set; } = 120;
+
+    /// <summary>Send MIDI clock to the RC-5 (it follows when its SYNC CLOCK is AUTO).</summary>
+    public bool SendClock { get; set; }
+
+    public List<Rc5Pad> Pads { get; set; } = Core.Rc5.DefaultPads();
+
+    public void Normalize()
+    {
+        Channel = Math.Clamp(Channel, 1, 16);
+        FirstProgram = FirstProgram == 1 ? 1 : 0;
+        Memory = Math.Clamp(Memory, 1, Core.Rc5.Memories);
+        Bpm = Math.Clamp(Bpm, Core.Rc5.MinBpm, Core.Rc5.MaxBpm);
+        Pads ??= Core.Rc5.DefaultPads();
+        Pads.RemoveAll(p => p == null);
+        foreach (var p in Pads)
+        {
+            p.Cc = Math.Clamp(p.Cc, Core.Rc5.FirstCc, Core.Rc5.LastCc);
+            p.Function ??= "";
+        }
+        if (Pads.Count == 0) Pads = Core.Rc5.DefaultPads();
+    }
 }

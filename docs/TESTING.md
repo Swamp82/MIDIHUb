@@ -88,6 +88,23 @@ Unplug the USB cable and keep **Follow the mixer** on.
 
 If the panel never updates over Bluetooth only, note the message in the status line and send `flow8-bluetooth.log`.
 
+## 7. BOSS RC-5
+
+On the RC-5 first: SETUP → CONTROL → CC#80 FUNC = TRK PLY/STP, CC#81 = TRK STOP, CC#82 = TRK UND/RED, CC#83 = TRK CLEAR; RX CTL CH = 1; MIDI → SYNC CLOCK = AUTO, CLOCK OUT and PC OUT on.
+
+- [ ] Settings → switch on **BOSS RC-5 Loop Station**. The RC-5 page appears in the sidebar.
+- [ ] The RC-5's port is picked by itself (or appears at the top of the list). Status says "Ready."
+- [ ] **TRK PLY/STP** pad starts recording, a second press plays, **TRK STOP** stops.
+- [ ] **TRK UND/RED** and **TRK CLEAR** pads work.
+- [ ] Same results with *Send CC 0 on release* off. Note which one the RC-5 prefers.
+- [ ] Memory ◀ ▶ changes the RC-5's memory to the same number. If it's one off, switch *Memory 1 = program* and try again.
+- [ ] Click the memory number, type 25 → the RC-5 goes to memory 25.
+- [ ] **START** and **STOP** start and stop the RC-5.
+- [ ] Set 90 BPM, tick *Send MIDI clock*: the RC-5 shows 90 BPM (rhythm/loop at that tempo). Tap tempo 4 times: the BPM follows.
+- [ ] Pick *From RC-5*: "From the RC-5" shows its tempo, playing/stopped, and the memory follows when you change it on the RC-5.
+- [ ] Right-click a pad → learn → press a key on the SMK or a footswitch: that key now presses the pad.
+- [ ] Untick *Send MIDI clock* and switch the module off in Settings: the RC-5 stops following, and its port is released.
+
 ## What to send back
 
 - [ ] Screenshots of anything wrong

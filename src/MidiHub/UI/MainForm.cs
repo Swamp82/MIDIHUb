@@ -545,7 +545,7 @@ public sealed partial class MainForm : Form
             foreach (var k in added) _newDevices.Add(k);
 
             RefreshAll();
-            _flow8Panel.DevicesChanged();
+            foreach (var page in _modulePages.Values) page.DevicesChanged();
             SuggestModulesForDevices();
             SetStatus(changed ? "MIDI devices changed — reconnected routes." : "Devices rescanned.");
             ReportDeviceErrors();

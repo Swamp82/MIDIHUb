@@ -171,6 +171,7 @@ public sealed class HubEngine : IDisposable
     private void OnShort(MidiInputPort port, int message)
     {
         int routed = _router.RouteShort(port.Name, message);
+        try { ShortArrived?.Invoke(port.Name, message); } catch { /* a listener's bug must not stop MIDI input */ }
 
         if ((message & 0xF0) == 0x90 && ((message >> 16) & 0x7F) > 0)
             NoteLearner?.Invoke(port.Name, (message >> 8) & 0x7F);
@@ -231,6 +232,16 @@ public sealed class HubEngine : IDisposable
         bool changed = hold ? _heldInputs.Add(input) : _heldInputs.Remove(input);
         if (changed) Apply();
     }
+
+    /// <summary>Every short message received (notes, CCs, clock…), with the input's name. Raised on a MIDI driver thread: keep it quick.</summary>
+    public event Action<string, int>? ShortArrived;
+
+    /// <summary>
+    /// A direct way to send to an open output from another thread (e.g. a clock), or null if it isn't open.
+    /// Keep the output open with <see cref="HoldOutput"/>; after device changes, ask again.
+    /// </summary>
+    public Action<int>? DirectSender(string output) =>
+        _outputs.TryGetValue(output, out var port) ? port.SendShort : null;
 
     /// <summary>Every SysEx message received, with the input's name. Raised on a MIDI driver thread.</summary>
     public event Action<string, byte[]>? SysExArrived;

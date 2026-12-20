@@ -6,6 +6,7 @@ A modular Windows app for your music gear. Switch modules on in **Options → Se
 |---|---|
 | **MIDI routing** (on by default) | Connect several USB-MIDI keyboards (or any MIDI gear through USB-MIDI adapter cables) and route, merge and split MIDI between them on a drag-and-drop **patch board**. |
 | **Behringer FLOW 8** | Control a FLOW 8 mixer over USB from the PC (see below). |
+| **BOSS RC-5 Loop Station** | Big buttons for the looper, memory select, start/stop and a MIDI clock with tap tempo (see below). |
 
 Each module has a button in the sidebar. The **⧉** button next to it opens the module in its own window, so with two
 screens you can, for example, keep the patch board on one and the FLOW 8 mixer on the other. Windows reopen where you
@@ -92,6 +93,20 @@ must show that value; a control that doesn't match twice is no longer updated fr
 (`flow8SyncSkip` in `config.json`). A FLOW 8 firmware update could change the protocol.
 
 Testing on real hardware: see the checklist in [`docs/TESTING.md`](docs/TESTING.md).
+
+## BOSS RC-5 Loop Station
+
+Switch on **BOSS RC-5 Loop Station** in Settings. Connect the RC-5 by USB (or a USB-MIDI cable to its MIDI jacks); the page finds its port by name.
+
+- **Pads (CC 80–87):** each pad sends its controller number with value 127 when pressed (and 0 when released, if *Send CC 0 on release* is on). What a pad does is set **on the RC-5**: SETUP → CONTROL → **CC#80…87 FUNC** (TRK PLY/STP, TRK STOP, TRK UND/RED, TRK CLEAR, TRK REVERSE, RHY STOP, VAR.CHANGE…). Right-click a pad to show the same function name on it.
+- **Footswitch or key:** right-click a pad → *Press from a footswitch or key… (learn)*, then press a pedal, footswitch or key on any MIDI input. It works without wiring anything on the board.
+- **Channel:** must match the RC-5's **RX CTL CH**.
+- **Memory 1–99:** sent as program changes. If the RC-5 lands one memory off, switch *Memory 1 = program* between 0 and 1.
+- **START / STOP:** MIDI start and stop.
+- **Tempo:** type a BPM or tap it, and tick *Send MIDI clock to the RC-5*. On the RC-5 set **SYNC CLOCK = AUTO** so it follows.
+- **From the RC-5:** pick its port under *From RC-5* and turn on its **CLOCK OUT** and **PC OUT** to see its tempo, play state and memory.
+
+The RC-5 settings above come from BOSS's RC-5 reference manual; check yours there if a menu name differs.
 
 ## Good to know
 

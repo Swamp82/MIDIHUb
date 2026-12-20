@@ -8,7 +8,7 @@ namespace MidiHub.UI;
 /// The FLOW 8 only listens, so every control shows what Music Hub last sent ("—" = never sent).
 /// This is the page of the FLOW 8 module; it holds the mixer's port open only while the module is on.
 /// </summary>
-internal sealed partial class Flow8Panel : UserControl
+internal sealed partial class Flow8Panel : UserControl, IModulePage
 {
     private static readonly Color InputColor = Color.FromArgb(79, 140, 255);
     private static readonly Color MainColor = Color.FromArgb(240, 150, 60);
